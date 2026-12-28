@@ -1,0 +1,11 @@
+# Linux start script should use LF
+/gradlew        text eol=lf
+
+# Windows batch scripts should use CRLF
+*.bat           text eol=crlf
+
+# Patch files should preserve LF line endings
+*.patch         text eol=lf
+
+# Binary files should be left untouched
+*.jar           binary

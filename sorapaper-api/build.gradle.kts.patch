@@ -1,0 +1,89 @@
+--- a/paper-api/build.gradle.kts
++++ b/paper-api/build.gradle.kts
+@@ -5,7 +5,7 @@
+     `java-library`
+     `maven-publish`
+     idea
+-    id("io.papermc.paperweight.paper-checkstyle")
++    // id("io.papermc.paperweight.paper-checkstyle") // SoraPaper - Disable Paper checkstyle
+ }
+ 
+ java {
+@@ -17,10 +17,14 @@
+     JavadocTag("apiNote", "a", "API Note:"),
+ )
+ 
++// SoraPaper start - Disable Paper checkstyle
++/*
+ paperCheckstyle {
+     customJavadocTags = projectCustomJavadocTags
+     directoriesToSkipFile = layout.projectDirectory.file(".checkstyle/ignored_directories.txt")
+ }
++*/
++// SoraPaper end - Disable Paper checkstyle
+ 
+ val annotationsVersion = "26.0.2"
+ val adventureVersion = "5.2.0"
+@@ -105,10 +109,10 @@
+     testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.0.3")
+ 
+     // checkstyle
+-    checkstyle(project(":paper-checkstyle"))
++    // checkstyle(project(":paper-checkstyle")) // SoraPaper - Disable Paper checkstyle
+ }
+ 
+-val generatedDir: java.nio.file.Path = layout.projectDirectory.dir("src/generated/java").asFile.toPath()
++val generatedDir: java.nio.file.Path = rootProject.layout.projectDirectory.dir("paper-api/src/generated/java").asFile.toPath() // SoraPaper - project setup
+ idea {
+     module {
+         generatedSourceDirs.add(generatedDir.toFile())
+@@ -118,6 +122,18 @@
+     main {
+         java {
+             srcDir(generatedDir)
++            srcDir(file("../paper-api/src/main/java")) // SoraPaper - project setup
++        }
++        resources {
++            srcDir(file("../paper-api/src/main/resources")) // SoraPaper - project setup
++        }
++    }
++    test {
++        java {
++            srcDir(file("../paper-api/src/test/java")) // SoraPaper - project setup
++        }
++        resources {
++            srcDir(file("../paper-api/src/test/resources")) // SoraPaper - project setup
+         }
+     }
+ }
+@@ -133,6 +149,7 @@
+             }
+             outgoing {
+                 capability(mainCapability)
++                capability("io.papermc.paper:paper-api:${project.version}") // SoraPaper - Paper API capability
+                 // Paper-MojangAPI has been merged into Paper-API
+                 capability("io.papermc.paper:paper-mojangapi:${project.version}")
+                 capability("com.destroystokyo.paper:paper-mojangapi:${project.version}")
+@@ -200,7 +217,7 @@
+ 
+ tasks.withType<Javadoc>().configureEach {
+     val options = options as StandardJavadocDocletOptions
+-    options.overview = "src/main/javadoc/overview.html"
++    options.overview = "../paper-api/src/main/javadoc/overview.html" // SoraPaper - project setup
+     options.use()
+     options.isDocFilesSubDirs = true
+     options.links(
+@@ -227,11 +244,11 @@
+     }
+ 
+     // workaround for https://github.com/gradle/gradle/issues/4046
+-    inputs.dir("src/main/javadoc").withPropertyName("javadoc-sourceset")
++    inputs.dir("../paper-api/src/main/javadoc").withPropertyName("javadoc-sourceset") // SoraPaper - project setup
+     val fsOps = services.fileSystemOperations
+     doLast {
+         fsOps.copy {
+-            from("src/main/javadoc") {
++            from("../paper-api/src/main/javadoc") { // SoraPaper - project setup
+                 include("**/doc-files/**")
+             }
+             into("build/docs/javadoc")

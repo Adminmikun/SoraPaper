@@ -1,0 +1,37 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Mojang extracted/decompiled sources & upstream working trees (NEVER commit!)
+*-server/src/minecraft/
+/sorapaper-server/src/minecraft/
+/paper-api/
+/paper-server/
+/paper-api-generator/
+work/
+
+# Generated patched Gradle scripts (generated from *.build.gradle.kts.patch)
+/sorapaper-api/build.gradle.kts
+/sorapaper-server/build.gradle.kts
+/test-plugin.settings.gradle.kts
+
+# Compiled JARs & local test servers (NEVER commit server JARs!)
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+/run/
+
+# Secrets & environment files
+forwarding.secret
+*.secret
+.env
+.env.*
+
+# IDE & OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+.DS_Store/
+*~
+.*.sw[a-p]
