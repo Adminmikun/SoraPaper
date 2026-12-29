@@ -75,8 +75,51 @@ public final class TrackingRangeSplit {
     }
 
     /**
-     * Configured horizontal tracking ranges (in blocks) matching {@code fps.tracking-range.*} in
-     * {@code config/sorapaper.yml}.
+     * Spigot/Paper world defaults from {@code spigot.yml} ({@code entity-tracking-range.*}).
+     */
+    public record SpigotDefaults(
+        int players,
+        int monsters,
+        int animals,
+        int display,
+        int misc,
+        int other
+    ) {
+        /** Paper 26.2 stock {@code spigot.yml} defaults ({@code players=128}, {@code other=64}). */
+        public static SpigotDefaults paperDefaults() {
+            return new SpigotDefaults(128, 48, 48, 128, 32, 64);
+        }
+
+        public static SpigotDefaults from(final org.spigotmc.SpigotWorldConfig config) {
+            return new SpigotDefaults(
+                config.playerTrackingRange,
+                config.monsterTrackingRange,
+                config.animalTrackingRange,
+                config.displayTrackingRange,
+                config.miscTrackingRange,
+                config.otherTrackingRange
+            );
+        }
+
+        public int rangeFor(final Category category) {
+            return switch (category) {
+                case PLAYERS -> this.players;
+                case PROJECTILES, OTHER -> this.other;
+                case ALLAY, ANIMALS -> this.animals;
+                case MONSTERS -> this.monsters;
+                case DISPLAY -> this.display;
+                case DECORATION, ITEMS -> this.misc;
+            };
+        }
+    }
+
+    /**
+     * Configured horizontal tracking range overrides (in blocks) matching
+     * {@code fps.tracking-range.*} in {@code config/sorapaper.yml}.
+     *
+     * <p>Any value {@code <= 0} (normalized to {@code -1}) inherits the live value from
+     * {@code spigot.yml} ({@link SpigotDefaults}) so existing Paper/Spigot tracking ranges
+     * (such as {@code players: 128}) are preserved unless explicitly overridden.</p>
      */
     public record Ranges(
         int players,
@@ -89,21 +132,21 @@ public final class TrackingRangeSplit {
         int other
     ) {
         public Ranges {
-            players = Math.max(0, players);
-            projectiles = Math.max(0, projectiles);
-            monsters = Math.max(0, monsters);
-            animals = Math.max(0, animals);
-            display = Math.max(0, display);
-            decoration = Math.max(0, decoration);
-            items = Math.max(0, items);
-            other = Math.max(0, other);
+            players = players <= 0 ? -1 : players;
+            projectiles = projectiles <= 0 ? -1 : projectiles;
+            monsters = monsters <= 0 ? -1 : monsters;
+            animals = animals <= 0 ? -1 : animals;
+            display = display <= 0 ? -1 : display;
+            decoration = decoration <= 0 ? -1 : decoration;
+            items = items <= 0 ? -1 : items;
+            other = other <= 0 ? -1 : other;
         }
 
         public static Ranges defaults() {
-            return new Ranges(48, 64, 48, 48, 48, 32, 28, 48);
+            return new Ranges(-1, -1, -1, -1, -1, 32, 28, -1);
         }
 
-        public int baseRangeFor(final Category category) {
+        public int overrideFor(final Category category) {
             return switch (category) {
                 case PLAYERS -> this.players;
                 case PROJECTILES -> this.projectiles;
@@ -114,6 +157,18 @@ public final class TrackingRangeSplit {
                 case ITEMS -> this.items;
                 case OTHER -> this.other;
             };
+        }
+
+        public int baseRangeFor(final Category category) {
+            return resolveBaseRange(category, SpigotDefaults.paperDefaults());
+        }
+
+        public int resolveBaseRange(final Category category, final SpigotDefaults spigotDefaults) {
+            final int override = overrideFor(category);
+            if (override > 0) {
+                return override;
+            }
+            return spigotDefaults.rangeFor(category);
         }
     }
 
@@ -194,11 +249,14 @@ public final class TrackingRangeSplit {
     }
 
     /**
-     * Resolves the effective tracking range in blocks for a live Minecraft entity.
+     * Resolves the effective tracking range in blocks for a live Minecraft entity, honoring
+     * {@code spigot.yml} ({@code entity.level().spigotConfig}) for any category configured as
+     * {@code -1} (inherit).
      */
     public static int getEntityTrackingRange(
         final Entity entity,
         final int defaultRange,
+        final org.spigotmc.SpigotWorldConfig spigotConfig,
         final Ranges ranges,
         final double adaptiveMultiplier
     ) {
@@ -209,12 +267,26 @@ public final class TrackingRangeSplit {
             // Preserve Paper's EnderDragon view-distance exemption.
             return ((ServerLevel) entity.level()).getChunkSource().chunkMap.serverViewDistance << 4;
         }
-        return computeRange(classify(entity), defaultRange, ranges, adaptiveMultiplier);
+        return computeRange(classify(entity), defaultRange, SpigotDefaults.from(spigotConfig), ranges, adaptiveMultiplier);
+    }
+
+    /**
+     * Resolves the effective tracking range in blocks for a live Minecraft entity using Paper's
+     * stock {@code spigot.yml} defaults as fallback.
+     */
+    public static int getEntityTrackingRange(
+        final Entity entity,
+        final int defaultRange,
+        final Ranges ranges,
+        final double adaptiveMultiplier
+    ) {
+        return getEntityTrackingRange(entity, defaultRange, entity.level().spigotConfig, ranges, adaptiveMultiplier);
     }
 
     /**
      * Pure tracking-range computation applying {@code adaptiveMultiplier} strictly to scalable
-     * categories ({@link Category#DECORATION} and {@link Category#ITEMS}).
+     * categories ({@link Category#DECORATION} and {@link Category#ITEMS}), using Paper's default
+     * {@code spigot.yml} values for inherited ({@code -1}) categories.
      */
     public static int computeRange(
         final Category category,
@@ -222,10 +294,25 @@ public final class TrackingRangeSplit {
         final Ranges ranges,
         final double adaptiveMultiplier
     ) {
+        return computeRange(category, defaultRange, SpigotDefaults.paperDefaults(), ranges, adaptiveMultiplier);
+    }
+
+    /**
+     * Pure tracking-range computation honoring explicit {@code spigotDefaults} for any category
+     * configured as {@code -1} (inherit), and scaling strictly {@link Category#DECORATION} and
+     * {@link Category#ITEMS}.
+     */
+    public static int computeRange(
+        final Category category,
+        final int defaultRange,
+        final SpigotDefaults spigotDefaults,
+        final Ranges ranges,
+        final double adaptiveMultiplier
+    ) {
         if (defaultRange == 0) {
             return 0;
         }
-        final int base = ranges.baseRangeFor(category);
+        final int base = ranges.resolveBaseRange(category, spigotDefaults);
         if (!category.isScalable() || base <= 0) {
             return base;
         }

@@ -443,6 +443,7 @@ public final class SoraConfigBootstrap {
           skip-delta-distance-check: true
           lithium-sleeping-block-entities: true
           hopper-full-push-cooldown-ticks: 0   # 0 = off (Lithium Sleeping BE active; push-only, never blocks suckInItems)
+          optimize-mob-spawning-chunks: true   # Set false to restore strict vanilla Paper chunkMap.collectSpawningChunks order for mob farms
           mutable-blockpos-random-tick: false  # Off by default to avoid aliasing with datapacks/NMS
           c2me-density-compiler: true
           path-type-cache-size: 32768          # Power of two [4096..65536]
@@ -503,17 +504,20 @@ public final class SoraConfigBootstrap {
           reduce-useless-packets:
             enabled: true                      # Safe trio only (0016 + 0241 + Sakura 0007); never drops Player pos/rot
           tracking-range:
-            players: 48
-            projectiles: 64
-            monsters: 48
-            animals: 48
-            display: 48
-            decoration: 32                     # ArmorStand, ItemFrame, Painting, Marker
-            items: 28                          # ItemEntity, ExperienceOrb
+            # -1 = inherit from spigot.yml (Paper default: players=128, projectiles/other=64, monsters/animals=48, display=128)
+            # Only decoration and items are dynamically scaled by adaptive-scaler under high MSPT.
+            players: -1
+            projectiles: -1
+            monsters: -1
+            animals: -1
+            display: -1
+            decoration: 32                     # ArmorStand, ItemFrame, Painting, Marker (-1 to inherit spigot.yml misc)
+            items: 28                          # ItemEntity, ExperienceOrb (-1 to inherit spigot.yml misc)
           chunk-caps:
-            item-frame: 96
+            # Increase or set -1 if map-art plugins (e.g. SoraDraw) place >128 non-PDC ItemFrames in one chunk
+            item-frame: 128
             armor-stand: 96
-            falling-block: 64
+            falling-block: 64                  # Throttles concurrent falling entities & reschedules block ticks (zero floating sand/gravel)
             # -1 disables BlockEntity caps to protect survival storage rooms & Litematica
             chest: -1
             sign: -1
@@ -551,12 +555,12 @@ public final class SoraConfigBootstrap {
           simulation-distance:
             enabled: true
             min: 3
-            max: 4
+            max: -1                            # -1 = auto-detect each world's server.properties/Paper baseline (never raised above baseline)
             step-down: 1
             step-up: 1
           view-distance:
             enabled: false
             min: 6
-            max: 7
+            max: -1                            # -1 = auto-detect each world's server.properties/Paper baseline (never raised above baseline)
         """;
 }

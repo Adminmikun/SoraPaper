@@ -149,12 +149,16 @@
              // Paper start - PlayerNaturallySpawnCreaturesEvent
              for (ServerPlayer player : this.level.players()) {
                  int chunkRange = Math.min(level.spigotConfig.mobSpawnRange, player.getBukkitEntity().getViewDistance());
-@@ -580,19 +_,27 @@
+@@ -580,19 +_,33 @@
  
          try {
              profiler.popPush("filteringSpawningChunks");
 -            this.chunkMap.collectSpawningChunks(spawningChunks);
-+            this.level.natureSpawnChunkMap.tick(this.level, spawningChunks); // Leaf - optimize mob spawning
++            if (dev.soramc.sorapaper.config.SoraStaticConfig.OPTIMIZE_MOB_SPAWNING_CHUNKS) { // Leaf / SoraPaper - toggleable mob spawn chunk optimization
++                this.level.natureSpawnChunkMap.tick(this.level, spawningChunks);
++            } else {
++                this.chunkMap.collectSpawningChunks(spawningChunks);
++            }
              profiler.popPush("shuffleSpawningChunks");
              // Paper start - chunk tick iteration optimisation
              this.shuffleRandom.setSeed(this.level.getRandom().nextLong());
@@ -177,7 +181,9 @@
              }
          } finally {
              spawningChunks.clear();
-+            this.level.natureSpawnChunkMap.clear(); // Leaf - optimize mob spawning
++            if (dev.soramc.sorapaper.config.SoraStaticConfig.OPTIMIZE_MOB_SPAWNING_CHUNKS) { // Leaf / SoraPaper - toggleable mob spawn chunk optimization
++                this.level.natureSpawnChunkMap.clear();
++            }
          }
  
          profiler.popPush("tickTickingChunks");

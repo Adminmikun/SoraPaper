@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.LongSupplier;
 
@@ -53,6 +54,8 @@ public final class SoraAdaptiveScaler {
     public static final int SAMPLE_WINDOW = 100;
     public static final int MIN_CHUNK_DISTANCE = 2;
     public static final int MAX_CHUNK_DISTANCE = 32;
+    /** Sentinel value meaning auto-detect each world's configured Paper/{@code server.properties} baseline. */
+    public static final int AUTO_MAX_DISTANCE = -1;
     public static final String GLOBAL_WORLD_KEY = "__global__";
 
     private static final double NANOS_TO_MS = 1.0e-6;
@@ -96,17 +99,22 @@ public final class SoraAdaptiveScaler {
             trackingStepDown = Math.max(0.01, trackingStepDown);
             trackingStepUp = Math.max(0.01, trackingStepUp);
             minSimDistance = clampInt(minSimDistance, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE);
-            maxSimDistance = clampInt(maxSimDistance, minSimDistance, MAX_CHUNK_DISTANCE);
+            maxSimDistance = maxSimDistance <= 0
+                ? AUTO_MAX_DISTANCE
+                : clampInt(maxSimDistance, minSimDistance, MAX_CHUNK_DISTANCE);
             simStepDown = Math.max(1, simStepDown);
             simStepUp = Math.max(1, simStepUp);
             minViewDistance = clampInt(minViewDistance, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE);
-            maxViewDistance = clampInt(maxViewDistance, minViewDistance, MAX_CHUNK_DISTANCE);
+            maxViewDistance = maxViewDistance <= 0
+                ? AUTO_MAX_DISTANCE
+                : clampInt(maxViewDistance, minViewDistance, MAX_CHUNK_DISTANCE);
             viewStepDown = Math.max(1, viewStepDown);
             viewStepUp = Math.max(1, viewStepUp);
         }
 
         /**
-         * Returns defaults matching {@code config/sorapaper.yml} (SoraMC 7-thread / 20 GB preset).
+         * Returns defaults matching {@code config/sorapaper.yml} ({@code max = -1} auto-detects each
+         * world's real Paper/{@code server.properties} baseline).
          */
         public static Config defaults() {
             return new Config(
@@ -126,32 +134,47 @@ public final class SoraAdaptiveScaler {
                 0.05,
                 true,
                 3,
-                4,
+                AUTO_MAX_DISTANCE,
                 1,
                 1,
                 false,
                 6,
-                7,
+                AUTO_MAX_DISTANCE,
                 1,
                 1
             );
         }
 
         public WorldBounds defaultWorldBounds() {
+            final int fallbackSimMax = this.maxSimDistance > 0 ? this.maxSimDistance : Math.max(this.minSimDistance, 10);
+            final int fallbackViewMax = this.maxViewDistance > 0 ? this.maxViewDistance : Math.max(this.minViewDistance, 10);
             return new WorldBounds(
                 this.enabled,
                 this.minSimDistance,
-                this.maxSimDistance,
+                fallbackSimMax,
                 this.viewDistanceEnabled,
                 this.minViewDistance,
-                this.maxViewDistance
+                fallbackViewMax
+            );
+        }
+
+        public WorldBounds resolveWorldBounds(final int serverBaselineSim, final int serverBaselineView) {
+            return WorldBounds.resolve(
+                this.enabled,
+                this.minSimDistance,
+                this.maxSimDistance,
+                serverBaselineSim,
+                this.viewDistanceEnabled,
+                this.minViewDistance,
+                this.maxViewDistance,
+                serverBaselineView
             );
         }
     }
 
     /**
-     * Per-world override bounds (from {@code worlds.<name>.adaptive-scaler.*}) clamped safely to
-     * {@code [2, 32]}.
+     * Effective per-world bounds clamped safely to {@code [2, 32]} and never exceeding the world's
+     * configured Paper/{@code server.properties} baseline.
      */
     public record WorldBounds(
         boolean enabled,
@@ -166,6 +189,44 @@ public final class SoraAdaptiveScaler {
             maxSimDistance = clampInt(maxSimDistance, minSimDistance, MAX_CHUNK_DISTANCE);
             minViewDistance = clampInt(minViewDistance, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE);
             maxViewDistance = clampInt(maxViewDistance, minViewDistance, MAX_CHUNK_DISTANCE);
+        }
+
+        /**
+         * Resolves effective bounds against a world's live Paper/{@code server.properties} baseline.
+         *
+         * <p>Invariants:
+         * <ul>
+         *   <li>When {@code configuredMax <= 0} ({@link #AUTO_MAX_DISTANCE}), uses the world's real
+         *       {@code serverBaseline} as the recovery ceiling so a {@code sim=10} server recovers
+         *       all the way back to {@code 10}.</li>
+         *   <li>Even when a positive {@code configuredMax} is provided, caps at
+         *       {@code Math.min(configuredMax, serverBaseline)} and clamps {@code min <= max} so a
+         *       {@code sim=3} server is <b>never</b> raised above its configured baseline.</li>
+         * </ul>
+         */
+        public static WorldBounds resolve(
+            final boolean enabled,
+            final int configuredMinSim,
+            final int configuredMaxSim,
+            final int serverBaselineSim,
+            final boolean viewDistanceEnabled,
+            final int configuredMinView,
+            final int configuredMaxView,
+            final int serverBaselineView
+        ) {
+            final int baseSim = clampInt(serverBaselineSim, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE);
+            final int effMaxSim = configuredMaxSim <= 0
+                ? baseSim
+                : Math.min(clampInt(configuredMaxSim, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE), baseSim);
+            final int effMinSim = Math.min(clampInt(configuredMinSim, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE), effMaxSim);
+
+            final int baseView = clampInt(serverBaselineView, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE);
+            final int effMaxView = configuredMaxView <= 0
+                ? baseView
+                : Math.min(clampInt(configuredMaxView, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE), baseView);
+            final int effMinView = Math.min(clampInt(configuredMinView, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE), effMaxView);
+
+            return new WorldBounds(enabled, effMinSim, effMaxSim, viewDistanceEnabled, effMinView, effMaxView);
         }
     }
 
@@ -211,11 +272,23 @@ public final class SoraAdaptiveScaler {
      * clearing pending revert markers so post-reload transitions never snap back out of bounds.
      */
     public void updateConfig(final Config newConfig) {
+        updateConfig(newConfig, null);
+    }
+
+    /**
+     * Applies a reloaded configuration using an optional per-world {@link WorldBounds} resolver
+     * (preserving each world's real Paper/{@code server.properties} baseline across reloads).
+     */
+    public void updateConfig(
+        final Config newConfig,
+        final @Nullable Function<String, WorldBounds> worldBoundsResolver
+    ) {
         final Config validated = Objects.requireNonNull(newConfig, "newConfig");
         this.config = validated;
         final WorldBounds defaults = validated.defaultWorldBounds();
-        for (final WorldScalerState state : this.worldStates.values()) {
-            state.reconcileConfig(validated, defaults);
+        for (final Map.Entry<String, WorldScalerState> entry : this.worldStates.entrySet()) {
+            final WorldBounds resolved = worldBoundsResolver != null ? worldBoundsResolver.apply(entry.getKey()) : null;
+            entry.getValue().reconcileConfig(validated, resolved != null ? resolved : defaults);
         }
     }
 
@@ -258,8 +331,21 @@ public final class SoraAdaptiveScaler {
         final @Nullable IntConsumer simDistanceCallback,
         final @Nullable IntConsumer viewDistanceCallback
     ) {
+        return recordGlobalTick(tickDurationNanos, null, simDistanceCallback, viewDistanceCallback);
+    }
+
+    /**
+     * Records a single global server tick using explicit {@code globalBounds} resolved from loaded
+     * world baselines.
+     */
+    public boolean recordGlobalTick(
+        final long tickDurationNanos,
+        final @Nullable WorldBounds globalBounds,
+        final @Nullable IntConsumer simDistanceCallback,
+        final @Nullable IntConsumer viewDistanceCallback
+    ) {
         final Config cfg = this.config;
-        final WorldBounds bounds = cfg.defaultWorldBounds();
+        final WorldBounds bounds = globalBounds != null ? globalBounds : cfg.defaultWorldBounds();
         final WorldScalerState state = this.worldStates.computeIfAbsent(GLOBAL_WORLD_KEY, ignored -> new WorldScalerState(bounds));
         return state.recordAndMaybeEvaluate(tickDurationNanos, cfg, bounds, this.nanoTimeSupplier, simDistanceCallback, viewDistanceCallback);
     }
@@ -286,7 +372,8 @@ public final class SoraAdaptiveScaler {
         final String key = cfg.usePerWorldMspt() ? worldName : GLOBAL_WORLD_KEY;
         final WorldScalerState state = this.worldStates.get(key);
         if (state == null) {
-            return new ScalerSnapshot(0.0, 0.0, 1.0, cfg.maxSimDistance(), cfg.maxViewDistance());
+            final WorldBounds fallback = cfg.defaultWorldBounds();
+            return new ScalerSnapshot(0.0, 0.0, 1.0, fallback.maxSimDistance(), fallback.maxViewDistance());
         }
         return state.snapshot();
     }

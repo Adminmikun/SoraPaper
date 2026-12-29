@@ -178,6 +178,7 @@ public final class SoraPaperCommand {
             .append(text(" PathCache=", GRAY)).append(text(SoraStaticConfig.PATH_TYPE_CACHE_SIZE, WHITE))
             .append(text(" DAB=", GRAY)).append(boolComp(SoraStaticConfig.DAB_ENABLED))
             .append(text(" AsyncSpawn=", GRAY)).append(boolComp(SoraStaticConfig.ASYNC_MOB_SPAWNING))
+            .append(text(" OptSpawnChunks=", GRAY)).append(boolComp(SoraStaticConfig.OPTIMIZE_MOB_SPAWNING_CHUNKS))
             .append(text(" AsyncPath=", GRAY)).append(boolComp(SoraStaticConfig.ASYNC_PATHFINDING)));
 
         // Pure non-logging io_uring effectiveness check (matches EventLoopGroupHolder/NetworkTransportGuard)

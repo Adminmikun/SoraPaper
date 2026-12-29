@@ -20,10 +20,10 @@ class ChunkDrawCallCapsTest {
 
     @Test
     void enforcesEntityCapsWhileLeavingBlockEntityCapsDisabledByDefault() {
-        final Limits defaults = Limits.defaults(); // 96, 96, 64, -1, -1, -1, exemptForeignPdc=true
+        final Limits defaults = Limits.defaults(); // 128, 96, 64, -1, -1, -1, exemptForeignPdc=true
 
-        assertFalse(ChunkDrawCallCaps.shouldBlock(CapType.ITEM_FRAME, 95, false, false, defaults));
-        assertTrue(ChunkDrawCallCaps.shouldBlock(CapType.ITEM_FRAME, 96, false, false, defaults));
+        assertFalse(ChunkDrawCallCaps.shouldBlock(CapType.ITEM_FRAME, 127, false, false, defaults));
+        assertTrue(ChunkDrawCallCaps.shouldBlock(CapType.ITEM_FRAME, 128, false, false, defaults));
 
         assertFalse(ChunkDrawCallCaps.shouldBlock(CapType.ARMOR_STAND, 95, false, false, defaults));
         assertTrue(ChunkDrawCallCaps.shouldBlock(CapType.ARMOR_STAND, 96, false, false, defaults));

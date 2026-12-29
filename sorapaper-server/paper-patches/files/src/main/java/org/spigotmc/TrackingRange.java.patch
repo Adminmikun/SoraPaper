@@ -1,10 +1,10 @@
 --- a/src/main/java/org/spigotmc/TrackingRange.java
 +++ b/src/main/java/org/spigotmc/TrackingRange.java
-@@ -25,6 +_,22 @@
+@@ -25,6 +_,23 @@
              return defaultRange;
          }
  
-+        // SoraPaper start - Split tracking ranges (isolate Players/Projectiles/Allay from scalable Decoration/Items)
++        // SoraPaper start - Split tracking ranges (honors spigot.yml for -1 categories; scales only Decoration/Items)
 +        if (entity.level() instanceof ServerLevel serverLevel) {
 +            final String worldName = serverLevel.getWorld().getName();
 +            final dev.soramc.sorapaper.perf.TrackingRangeSplit.Ranges ranges =
@@ -14,6 +14,7 @@
 +            return dev.soramc.sorapaper.perf.TrackingRangeSplit.getEntityTrackingRange(
 +                entity,
 +                defaultRange,
++                serverLevel.spigotConfig,
 +                ranges,
 +                adaptiveMultiplier
 +            );

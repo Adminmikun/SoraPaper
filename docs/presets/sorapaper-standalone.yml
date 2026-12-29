@@ -40,6 +40,8 @@ opt:
   skip-delta-distance-check: true
   lithium-sleeping-block-entities: true
   hopper-full-push-cooldown-ticks: 0
+  # Set false to restore strict vanilla Paper chunkMap.collectSpawningChunks order for mob farms
+  optimize-mob-spawning-chunks: true
   mutable-blockpos-random-tick: false
   c2me-density-compiler: true
   path-type-cache-size: 32768
@@ -106,16 +108,19 @@ fps:
   reduce-useless-packets:
     enabled: true
   tracking-range:
-    players: 48
-    projectiles: 64
-    monsters: 48
-    animals: 48
-    display: 48
+    # -1 = inherit from spigot.yml (Paper defaults: players=128, projectiles/other=64, monsters/animals=48, display=128)
+    players: -1
+    projectiles: -1
+    monsters: -1
+    animals: -1
+    display: -1
     decoration: 32
     items: 28
   chunk-caps:
-    item-frame: 96
+    # Increase or set -1 if map-art plugins (e.g. SoraDraw) place >128 non-PDC ItemFrames in one chunk
+    item-frame: 128
     armor-stand: 96
+    # Throttles concurrent falling entities & reschedules block ticks (zero floating sand/gravel)
     falling-block: 64
     chest: -1
     sign: -1
@@ -150,13 +155,14 @@ adaptive-scaler:
     min-multiplier: 0.65
     step-down: 0.10
     step-up: 0.05
+  # max: -1 auto-detects each world's server.properties/Paper baseline and NEVER raises above it
   simulation-distance:
     enabled: true
     min: 4
-    max: 6
+    max: -1
     step-down: 1
     step-up: 1
   view-distance:
     enabled: false
     min: 6
-    max: 10
+    max: -1

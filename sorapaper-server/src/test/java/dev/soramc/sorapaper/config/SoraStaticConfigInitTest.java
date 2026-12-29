@@ -49,13 +49,26 @@ class SoraStaticConfigInitTest {
         assertTrue(rt.dabBlacklistedEntities().contains("minecraft:allay"));
         assertTrue(rt.dabExemptNamedAndPdcEntities());
         assertTrue(rt.dabDontEnableIfInWater());
+        assertEquals(128, rt.chunkCapItemFrame());
+        assertEquals(96, rt.chunkCapArmorStand());
+        assertEquals(64, rt.chunkCapFallingBlock());
         assertEquals(-1, rt.chunkCapChest());
         assertEquals(-1, rt.chunkCapSign());
         assertEquals(-1, rt.chunkCapBanner());
+        assertEquals(-1, rt.trackingRangePlayers());
+        assertEquals(-1, rt.trackingRangeProjectiles());
+        assertEquals(-1, rt.trackingRangeMonsters());
+        assertEquals(-1, rt.trackingRangeAnimals());
+        assertEquals(-1, rt.trackingRangeDisplay());
+        assertEquals(32, rt.trackingRangeDecoration());
+        assertEquals(28, rt.trackingRangeItems());
+        assertEquals(-1, rt.adaptiveSimDistMax());
+        assertEquals(-1, rt.adaptiveViewDistMax());
 
         // Touch SoraStaticConfig to verify class initialization succeeds cleanly
         assertTrue(SoraStaticConfig.SKIP_DELTA_DISTANCE_CHECK);
         assertTrue(SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES);
+        assertTrue(SoraStaticConfig.OPTIMIZE_MOB_SPAWNING_CHUNKS);
         assertFalse(SoraStaticConfig.MUTABLE_BLOCKPOS_RANDOM_TICK);
         assertFalse(SoraStaticConfig.SIMD_VECTOR_API);
         assertTrue(SoraStaticConfig.NETWORK_PRIORITY_FLUSH);

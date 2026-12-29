@@ -86,13 +86,13 @@ public final class SoraWorldConfig {
             ? SoraRuntimeConfig.normalizeResourceIdSet(SoraConfigBootstrap.getWorldStringList(world, "ai.dab.blacklisted-entities", SoraRuntimeConfig.DEFAULT_DAB_BLACKLIST))
             : g.dabBlacklistedEntities();
 
-        int trackPlayers = Math.max(16, SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.players", g.trackingRangePlayers()));
-        int trackProjectiles = Math.max(16, SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.projectiles", g.trackingRangeProjectiles()));
-        int trackMonsters = Math.max(16, SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.monsters", g.trackingRangeMonsters()));
-        int trackAnimals = Math.max(16, SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.animals", g.trackingRangeAnimals()));
-        int trackDisplay = Math.max(16, SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.display", g.trackingRangeDisplay()));
-        int trackDecoration = Math.max(8, SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.decoration", g.trackingRangeDecoration()));
-        int trackItems = Math.max(8, SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.items", g.trackingRangeItems()));
+        int trackPlayers = SoraRuntimeConfig.parseTrackingRangeOverride(SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.players", g.trackingRangePlayers()), 16);
+        int trackProjectiles = SoraRuntimeConfig.parseTrackingRangeOverride(SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.projectiles", g.trackingRangeProjectiles()), 16);
+        int trackMonsters = SoraRuntimeConfig.parseTrackingRangeOverride(SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.monsters", g.trackingRangeMonsters()), 16);
+        int trackAnimals = SoraRuntimeConfig.parseTrackingRangeOverride(SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.animals", g.trackingRangeAnimals()), 16);
+        int trackDisplay = SoraRuntimeConfig.parseTrackingRangeOverride(SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.display", g.trackingRangeDisplay()), 16);
+        int trackDecoration = SoraRuntimeConfig.parseTrackingRangeOverride(SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.decoration", g.trackingRangeDecoration()), 8);
+        int trackItems = SoraRuntimeConfig.parseTrackingRangeOverride(SoraConfigBootstrap.getWorldInt(world, "fps.tracking-range.items", g.trackingRangeItems()), 8);
 
         int capItemFrame = SoraConfigBootstrap.getWorldInt(world, "fps.chunk-caps.item-frame", g.chunkCapItemFrame());
         int capArmorStand = SoraConfigBootstrap.getWorldInt(world, "fps.chunk-caps.armor-stand", g.chunkCapArmorStand());
@@ -107,10 +107,10 @@ public final class SoraWorldConfig {
 
         boolean scalerEnabled = SoraConfigBootstrap.getWorldBool(world, "adaptive-scaler.enabled", g.adaptiveScalerEnabled());
         int simMin = Math.max(2, Math.min(32, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.simulation-distance.min", g.adaptiveSimDistMin())));
-        int simMax = Math.max(simMin, Math.min(32, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.simulation-distance.max", g.adaptiveSimDistMax())));
+        int simMax = SoraRuntimeConfig.parseAdaptiveMaxDistance(SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.simulation-distance.max", g.adaptiveSimDistMax()), simMin);
         boolean viewEnabled = SoraConfigBootstrap.getWorldBool(world, "adaptive-scaler.view-distance.enabled", g.adaptiveViewDistEnabled());
         int viewMin = Math.max(2, Math.min(32, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.view-distance.min", g.adaptiveViewDistMin())));
-        int viewMax = Math.max(viewMin, Math.min(32, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.view-distance.max", g.adaptiveViewDistMax())));
+        int viewMax = SoraRuntimeConfig.parseAdaptiveMaxDistance(SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.view-distance.max", g.adaptiveViewDistMax()), viewMin);
 
         return new WorldSnapshot(
             hopperPushCooldown,

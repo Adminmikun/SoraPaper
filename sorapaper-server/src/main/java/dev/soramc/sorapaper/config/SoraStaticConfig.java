@@ -22,6 +22,7 @@ public final class SoraStaticConfig {
     // Layer 2: AI & offloading
     public static final boolean DAB_ENABLED;
     public static final boolean ASYNC_MOB_SPAWNING;
+    public static final boolean OPTIMIZE_MOB_SPAWNING_CHUNKS;
     public static final boolean ASYNC_PATHFINDING;
 
     // Layer 4 & Section 5: Network & FPS protection
@@ -48,6 +49,7 @@ public final class SoraStaticConfig {
 
         DAB_ENABLED = SoraConfigBootstrap.getBool("ai.dab.enabled", true);
         ASYNC_MOB_SPAWNING = SoraConfigBootstrap.getBool("async.mob-spawning.enabled", true);
+        OPTIMIZE_MOB_SPAWNING_CHUNKS = SoraConfigBootstrap.getBool("opt.optimize-mob-spawning-chunks", true);
         ASYNC_PATHFINDING = SoraConfigBootstrap.getBool("async.pathfinding.enabled", false);
 
         NETWORK_PRIORITY_FLUSH = SoraConfigBootstrap.getBool("network.priority-flush.enabled", true);

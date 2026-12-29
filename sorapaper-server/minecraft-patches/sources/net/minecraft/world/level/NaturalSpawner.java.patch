@@ -128,7 +128,7 @@
      }
  
      @VisibleForDebug
-@@ -261,38 +_,82 @@
+@@ -261,38 +_,88 @@
          final NaturalSpawner.AfterSpawnCallback spawnCallback,
          final int maxSpawns,
          final @Nullable Consumer<Entity> trackEntity
@@ -216,8 +216,14 @@
 -                    if (nearestPlayer != null) {
 -                        double nearestPlayerDistanceSqr = nearestPlayer.distanceToSqr(xx, yStart, zz);
 -                        if (level.isLoadedAndInBounds(pos) && isRightDistanceToPlayerAndSpawnPoint(level, chunk, pos, nearestPlayerDistanceSqr)) { // Paper - don't load chunks for mob spawn
-+                    double nearestPlayerDistanceSqr = level.natureSpawnChunkMap.nearest(level, xx, yStart, zz); // Leaf - optimize mob spawning
-+                    if (nearestPlayerDistanceSqr != Double.POSITIVE_INFINITY) { // Leaf - optimize mob spawning
++                    final double nearestPlayerDistanceSqr;
++                    if (dev.soramc.sorapaper.config.SoraStaticConfig.OPTIMIZE_MOB_SPAWNING_CHUNKS) { // Leaf / SoraPaper - toggleable mob spawn chunk optimization
++                        nearestPlayerDistanceSqr = level.natureSpawnChunkMap.nearest(level, xx, yStart, zz);
++                    } else {
++                        final Player nearestPlayer = level.getNearestPlayer(xx, yStart, zz, -1.0, false);
++                        nearestPlayerDistanceSqr = nearestPlayer != null ? nearestPlayer.distanceToSqr(xx, yStart, zz) : Double.POSITIVE_INFINITY;
++                    }
++                    if (nearestPlayerDistanceSqr != Double.POSITIVE_INFINITY) { // Leaf / SoraPaper - optimize mob spawning
 +                        if ((ChunkPos.pack(pos) == chunk.coordinateKey || level.isLoadedAndInBounds(pos)) && isRightDistanceToPlayerAndSpawnPoint(level, chunk, pos, nearestPlayerDistanceSqr)) { // Paper - don't load chunks for mob spawn // Leaf - optimize mob spawning
                              if (currentSpawnData == null) {
 -                                Optional<MobSpawnSettings.SpawnerData> nextSpawnData = getRandomSpawnMobAt(

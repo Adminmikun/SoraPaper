@@ -50,6 +50,8 @@ opt:
   # 0 = disabled (Lithium Sleeping BE optimizes hoppers with 100% vanilla sorter parity;
   # if >0, only throttles push attempts and NEVER blocks suckInItems)
   hopper-full-push-cooldown-ticks: 0
+  # Set false to restore strict vanilla Paper chunkMap.collectSpawningChunks order for mob farms
+  optimize-mob-spawning-chunks: true
   # Keep false to prevent BlockPos aliasing with 31-36 datapacks / AeternumSeasons / NMS hooks
   mutable-blockpos-random-tick: false
   c2me-density-compiler: true
@@ -135,17 +137,20 @@ fps:
     # NEVER drops ServerPlayer pos/rot/motion (100% Vulcan & Geyser safe)
     enabled: true
   tracking-range:
-    # Separates decoration from projectiles so PvP arrows/TNT/Enderpearls never pop in/out
-    players: 48
-    projectiles: 64
-    monsters: 48
-    animals: 48
-    display: 48
+    # -1 = inherit from spigot.yml (Paper defaults: players=128, projectiles/other=64, monsters/animals=48, display=128)
+    # Separates decoration & items from projectiles so PvP players/arrows/TNT/Enderpearls never pop in/out
+    players: -1
+    projectiles: -1
+    monsters: -1
+    animals: -1
+    display: -1
     decoration: 32
     items: 28
   chunk-caps:
-    item-frame: 96
+    # Increase or set -1 if map-art plugins (e.g. SoraDraw) place >128 non-PDC ItemFrames in one chunk
+    item-frame: 128
     armor-stand: 96
+    # Throttles concurrent falling entities & reschedules block ticks (zero floating sand/gravel)
     falling-block: 64
     # -1 = disabled: preserves survival chest/sorter storage halls and Litematica builds
     chest: -1
@@ -186,14 +191,15 @@ adaptive-scaler:
     step-down: 0.10
     step-up: 0.05
   # Stage 2: shrink simulation-distance when tracking-scale hits floor
+  # max: -1 auto-detects each world's server.properties/Paper baseline and NEVER raises above it
   simulation-distance:
     enabled: true
     min: 3
-    max: 4
+    max: -1
     step-down: 1
     step-up: 1
-  # Stage 3: optional view-distance scaling (disabled by default on SoraMC)
+  # Stage 3: optional view-distance scaling (disabled by default on SoraMC; max: -1 auto-detects baseline)
   view-distance:
     enabled: false
     min: 6
-    max: 7
+    max: -1

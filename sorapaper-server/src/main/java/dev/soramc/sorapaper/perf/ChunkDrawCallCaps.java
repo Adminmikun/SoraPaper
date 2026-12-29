@@ -72,7 +72,7 @@ public final class ChunkDrawCallCaps {
         boolean exemptForeignPdc
     ) {
         public static Limits defaults() {
-            return new Limits(96, 96, 64, -1, -1, -1, true);
+            return new Limits(128, 96, 64, -1, -1, -1, true);
         }
 
         public int limitFor(final CapType type) {

@@ -11,6 +11,7 @@ package dev.soramc.sorapaper;
 import dev.soramc.sorapaper.perf.TrackingRangeSplit;
 import dev.soramc.sorapaper.perf.TrackingRangeSplit.Category;
 import dev.soramc.sorapaper.perf.TrackingRangeSplit.Ranges;
+import dev.soramc.sorapaper.perf.TrackingRangeSplit.SpigotDefaults;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -54,9 +55,17 @@ class TrackingRangeSplitTest {
     }
 
     @Test
-    void neverScalesPlayersProjectilesOrAllaysEvenAtMinimumMultiplier() {
+    void defaultsInheritSpigotYmlPaperRangesSoArchersAtSixtyBlocksStayVisible() {
         final Ranges ranges = Ranges.defaults();
         final double stressedMultiplier = 0.65;
+
+        assertEquals(-1, ranges.players());
+        assertEquals(-1, ranges.projectiles());
+        assertEquals(-1, ranges.monsters());
+        assertEquals(-1, ranges.animals());
+        assertEquals(-1, ranges.display());
+        assertEquals(32, ranges.decoration());
+        assertEquals(28, ranges.items());
 
         assertFalse(Category.PLAYERS.isScalable());
         assertFalse(Category.PROJECTILES.isScalable());
@@ -66,11 +75,37 @@ class TrackingRangeSplitTest {
         assertFalse(Category.DISPLAY.isScalable());
         assertFalse(Category.OTHER.isScalable());
 
-        assertEquals(ranges.players(), TrackingRangeSplit.computeRange(Category.PLAYERS, 64, ranges, stressedMultiplier));
-        assertEquals(ranges.projectiles(), TrackingRangeSplit.computeRange(Category.PROJECTILES, 64, ranges, stressedMultiplier));
-        assertEquals(ranges.animals(), TrackingRangeSplit.computeRange(Category.ALLAY, 64, ranges, stressedMultiplier));
-        assertEquals(ranges.monsters(), TrackingRangeSplit.computeRange(Category.MONSTERS, 64, ranges, stressedMultiplier));
-        assertEquals(ranges.display(), TrackingRangeSplit.computeRange(Category.DISPLAY, 64, ranges, stressedMultiplier));
+        // Paper default spigot.yml ranges: players=128 (archer at 60 blocks is ALWAYS visible!),
+        // projectiles/other=64, monsters/animals=48, display=128
+        assertEquals(128, TrackingRangeSplit.computeRange(Category.PLAYERS, 64, ranges, stressedMultiplier));
+        assertEquals(64, TrackingRangeSplit.computeRange(Category.PROJECTILES, 64, ranges, stressedMultiplier));
+        assertEquals(48, TrackingRangeSplit.computeRange(Category.ALLAY, 64, ranges, stressedMultiplier));
+        assertEquals(48, TrackingRangeSplit.computeRange(Category.MONSTERS, 64, ranges, stressedMultiplier));
+        assertEquals(128, TrackingRangeSplit.computeRange(Category.DISPLAY, 64, ranges, stressedMultiplier));
+    }
+
+    @Test
+    void respectsCustomSpigotYmlDefaultsUnlessExplicitlyOverridden() {
+        final SpigotDefaults customSpigot = new SpigotDefaults(96, 40, 36, 80, 24, 56);
+        final Ranges defaults = Ranges.defaults();
+
+        // Inherited (-1) categories read directly from customSpigot
+        assertEquals(96, TrackingRangeSplit.computeRange(Category.PLAYERS, 64, customSpigot, defaults, 0.65));
+        assertEquals(56, TrackingRangeSplit.computeRange(Category.PROJECTILES, 64, customSpigot, defaults, 0.65));
+        assertEquals(40, TrackingRangeSplit.computeRange(Category.MONSTERS, 64, customSpigot, defaults, 0.65));
+        assertEquals(36, TrackingRangeSplit.computeRange(Category.ANIMALS, 64, customSpigot, defaults, 0.65));
+        assertEquals(36, TrackingRangeSplit.computeRange(Category.ALLAY, 64, customSpigot, defaults, 0.65));
+        assertEquals(80, TrackingRangeSplit.computeRange(Category.DISPLAY, 64, customSpigot, defaults, 0.65));
+        assertEquals(56, TrackingRangeSplit.computeRange(Category.OTHER, 64, customSpigot, defaults, 0.65));
+
+        // Explicit positive override beats spigot.yml cleanly
+        final Ranges explicit = new Ranges(64, 72, -1, -1, -1, -1, -1, -1);
+        assertEquals(64, TrackingRangeSplit.computeRange(Category.PLAYERS, 64, customSpigot, explicit, 0.65));
+        assertEquals(72, TrackingRangeSplit.computeRange(Category.PROJECTILES, 64, customSpigot, explicit, 0.65));
+        // When decoration/items are -1, they inherit spigot.misc (24) and still scale under load (24*0.65=16)
+        assertEquals(24, TrackingRangeSplit.computeRange(Category.DECORATION, 64, customSpigot, explicit, 1.0));
+        assertEquals(16, TrackingRangeSplit.computeRange(Category.DECORATION, 64, customSpigot, explicit, 0.65));
+        assertEquals(16, TrackingRangeSplit.computeRange(Category.ITEMS, 64, customSpigot, explicit, 0.65));
     }
 
     @Test

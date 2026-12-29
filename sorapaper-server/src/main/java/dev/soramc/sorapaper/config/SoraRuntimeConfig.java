@@ -167,6 +167,29 @@ public final class SoraRuntimeConfig {
         return Collections.unmodifiableSet(set);
     }
 
+    /**
+     * Parses a tracking-range override where {@code <= 0} means inherit from {@code spigot.yml}
+     * ({@code -1}) and positive values are clamped to {@code >= minPositive}.
+     */
+    public static int parseTrackingRangeOverride(final int raw, final int minPositive) {
+        if (raw <= 0) {
+            return -1;
+        }
+        return Math.max(minPositive, raw);
+    }
+
+    /**
+     * Parses an adaptive max distance where {@code <= 0} means auto-detect from each world's
+     * configured Paper/{@code server.properties} baseline ({@code -1}) and positive values are
+     * clamped to {@code [minDist, 32]}.
+     */
+    public static int parseAdaptiveMaxDistance(final int raw, final int minDist) {
+        if (raw <= 0) {
+            return -1;
+        }
+        return Math.max(minDist, Math.min(32, raw));
+    }
+
     private static Snapshot loadSnapshot() {
         SoraConfigBootstrap.ensureLoaded();
         int procs = Runtime.getRuntime().availableProcessors();
@@ -218,16 +241,16 @@ public final class SoraRuntimeConfig {
         int standaloneCompThreshold = SoraConfigBootstrap.getInt("network.standalone-compression-threshold", 256);
         int standaloneCompLevel = Math.max(1, Math.min(9, SoraConfigBootstrap.getInt("network.standalone-compression-level", 4)));
 
-        // FPS
-        int trackPlayers = Math.max(16, SoraConfigBootstrap.getInt("fps.tracking-range.players", 48));
-        int trackProjectiles = Math.max(16, SoraConfigBootstrap.getInt("fps.tracking-range.projectiles", 64));
-        int trackMonsters = Math.max(16, SoraConfigBootstrap.getInt("fps.tracking-range.monsters", 48));
-        int trackAnimals = Math.max(16, SoraConfigBootstrap.getInt("fps.tracking-range.animals", 48));
-        int trackDisplay = Math.max(16, SoraConfigBootstrap.getInt("fps.tracking-range.display", 48));
-        int trackDecoration = Math.max(8, SoraConfigBootstrap.getInt("fps.tracking-range.decoration", 32));
-        int trackItems = Math.max(8, SoraConfigBootstrap.getInt("fps.tracking-range.items", 28));
+        // FPS (-1 = inherit from spigot.yml / Paper defaults)
+        int trackPlayers = parseTrackingRangeOverride(SoraConfigBootstrap.getInt("fps.tracking-range.players", -1), 16);
+        int trackProjectiles = parseTrackingRangeOverride(SoraConfigBootstrap.getInt("fps.tracking-range.projectiles", -1), 16);
+        int trackMonsters = parseTrackingRangeOverride(SoraConfigBootstrap.getInt("fps.tracking-range.monsters", -1), 16);
+        int trackAnimals = parseTrackingRangeOverride(SoraConfigBootstrap.getInt("fps.tracking-range.animals", -1), 16);
+        int trackDisplay = parseTrackingRangeOverride(SoraConfigBootstrap.getInt("fps.tracking-range.display", -1), 16);
+        int trackDecoration = parseTrackingRangeOverride(SoraConfigBootstrap.getInt("fps.tracking-range.decoration", 32), 8);
+        int trackItems = parseTrackingRangeOverride(SoraConfigBootstrap.getInt("fps.tracking-range.items", 28), 8);
 
-        int capItemFrame = SoraConfigBootstrap.getInt("fps.chunk-caps.item-frame", 96);
+        int capItemFrame = SoraConfigBootstrap.getInt("fps.chunk-caps.item-frame", 128);
         int capArmorStand = SoraConfigBootstrap.getInt("fps.chunk-caps.armor-stand", 96);
         int capFallingBlock = SoraConfigBootstrap.getInt("fps.chunk-caps.falling-block", 64);
         int capChest = SoraConfigBootstrap.getInt("fps.chunk-caps.chest", -1);
@@ -247,7 +270,7 @@ public final class SoraRuntimeConfig {
             SoraConfigBootstrap.getStringList("fps.particle-throttle.exempt-particles", DEFAULT_EXEMPT_PARTICLES)
         );
 
-        // Adaptive Scaler
+        // Adaptive Scaler (-1 max = auto-detect each world's server.properties/Paper baseline)
         boolean scalerEnabled = SoraConfigBootstrap.getBool("adaptive-scaler.enabled", true);
         int scalerInterval = Math.max(20, SoraConfigBootstrap.getInt("adaptive-scaler.check-interval-ticks", 100));
         double scalerDegradeMspt = SoraConfigBootstrap.getDouble("adaptive-scaler.degrade-mspt", 38.0);
@@ -266,13 +289,13 @@ public final class SoraRuntimeConfig {
 
         boolean simDistEnabled = SoraConfigBootstrap.getBool("adaptive-scaler.simulation-distance.enabled", true);
         int simDistMin = Math.max(2, Math.min(32, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.min", 3)));
-        int simDistMax = Math.max(simDistMin, Math.min(32, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.max", 4)));
+        int simDistMax = parseAdaptiveMaxDistance(SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.max", -1), simDistMin);
         int simDistStepDown = Math.max(1, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.step-down", 1));
         int simDistStepUp = Math.max(1, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.step-up", 1));
 
         boolean viewDistEnabled = SoraConfigBootstrap.getBool("adaptive-scaler.view-distance.enabled", false);
         int viewDistMin = Math.max(2, Math.min(32, SoraConfigBootstrap.getInt("adaptive-scaler.view-distance.min", 6)));
-        int viewDistMax = Math.max(viewDistMin, Math.min(32, SoraConfigBootstrap.getInt("adaptive-scaler.view-distance.max", 7)));
+        int viewDistMax = parseAdaptiveMaxDistance(SoraConfigBootstrap.getInt("adaptive-scaler.view-distance.max", -1), viewDistMin);
 
         return new Snapshot(
             mode, bedrockPrefix,

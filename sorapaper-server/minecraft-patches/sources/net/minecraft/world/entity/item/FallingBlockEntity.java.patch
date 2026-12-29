@@ -1,10 +1,10 @@
 --- a/net/minecraft/world/entity/item/FallingBlockEntity.java
 +++ b/net/minecraft/world/entity/item/FallingBlockEntity.java
-@@ -98,6 +_,27 @@
+@@ -98,6 +_,28 @@
              pos.getZ() + 0.5,
              state.hasProperty(BlockStateProperties.WATERLOGGED) ? state.setValue(BlockStateProperties.WATERLOGGED, false) : state
          );
-+        // Sakura / SoraPaper start - per-chunk FallingBlock draw-call cap before event firing
++        // Sakura / SoraPaper start - per-chunk FallingBlock draw-call cap with tick rescheduling (zero floating sand/gravel)
 +        if (level instanceof ServerLevel serverLevel) {
 +            final dev.soramc.sorapaper.perf.ChunkDrawCallCaps.Limits limits =
 +                dev.soramc.sorapaper.config.SoraWorldConfig.forWorld(serverLevel.getWorld().getName()).drawCallLimits();
@@ -17,11 +17,12 @@
 +                false,
 +                limits
 +            )) {
++                dev.soramc.sorapaper.perf.FallingBlockRetryHelper.rescheduleDeferredFall(serverLevel, pos, state);
 +                return entity;
 +            }
 +            final int fallingLimit = limits.fallingBlock();
 +            if (fallingLimit > 1 && level.fallingBlockColumnLimits.count(pos) >= fallingLimit) {
-+                serverLevel.getBlockTicks().clearArea(new net.minecraft.world.level.levelgen.structure.BoundingBox(pos.above()));
++                dev.soramc.sorapaper.perf.FallingBlockRetryHelper.deferColumnAbove(serverLevel, pos);
 +            }
 +        }
 +        // Sakura / SoraPaper end - falling block limits
