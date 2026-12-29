@@ -88,4 +88,51 @@ class ParticleThrottleBucketTest {
         assertEquals(40, bucket.evaluate(20L, distSqFar, 40, "sonic_boom", true, cfg));
         assertTrue(cfg.isExempt("MINECRAFT:SONIC_BOOM"));
     }
+
+    @Test
+    void concurrentEvaluateNeverProducesNegativeCountOrExceedsBudget() throws Exception {
+        final ParticleThrottleBucket bucket = new ParticleThrottleBucket();
+        final ParticleThrottleBucket.Config cfg = ParticleThrottleBucket.Config.defaults(); // java max = 60
+        final double distSqFar = 40.0 * 40.0;
+        final int threads = 8;
+        final int callsPerThread = 50;
+
+        final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        final java.util.concurrent.CountDownLatch startGate = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger totalAllowed = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger invalidReturn = new java.util.concurrent.atomic.AtomicInteger();
+        try {
+            final java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>(threads);
+            for (int t = 0; t < threads; t++) {
+                futures.add(pool.submit(() -> {
+                    try {
+                        startGate.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    for (int i = 0; i < callsPerThread; i++) {
+                        final int res = bucket.evaluate(99L, distSqFar, 7, "minecraft:flame", false, cfg);
+                        if (res == ParticleThrottleBucket.DECISION_DROP) {
+                            continue;
+                        }
+                        if (res <= 0) {
+                            invalidReturn.incrementAndGet();
+                        } else {
+                            totalAllowed.addAndGet(res);
+                        }
+                    }
+                }));
+            }
+            startGate.countDown();
+            for (java.util.concurrent.Future<?> f : futures) {
+                f.get();
+            }
+            assertEquals(0, invalidReturn.get());
+            assertEquals(60, totalAllowed.get());
+            assertTrue(bucket.getRemainingBudget() >= 0);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
 }

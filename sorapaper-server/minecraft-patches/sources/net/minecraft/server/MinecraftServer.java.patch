@@ -56,25 +56,57 @@
              result = true;
          }
  
-@@ -1093,6 +_,18 @@
-             ca.spottedleaf.moonrise.common.util.MoonriseCommon.haltExecutors();
+@@ -1057,6 +_,42 @@
+             this.waitUntilNextTick();
          }
-         // Paper end - rewrite chunk system
-+        // SoraPaper start - cleanly shut down Layer 3 executors on server stop
+ 
++        // SoraPaper start - cleanly shut down async executors BEFORE saveAllChunks & MoonriseCommon.haltExecutors
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_MOB_SPAWNING) {
++            try {
++                this.mobSpawnExecutor.join(2000L);
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++            }
++        }
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING) {
++            org.dreeam.leaf.async.path.AsyncPathProcessor.shutdown();
++        }
 +        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) {
 +            org.dreeam.leaf.async.tracker.AsyncTracker.shutdown();
 +        }
 +        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
 +            for (final ServerLevel level : this.getAllLevels()) {
++                level.prepareShutdown();
 +                if (level.tickExecutor != null) {
 +                    level.tickExecutor.shutdown();
 +                }
 +            }
++            for (final ServerLevel level : this.getAllLevels()) {
++                if (level.tickExecutor != null) {
++                    try {
++                        if (!level.tickExecutor.awaitTermination(5L, java.util.concurrent.TimeUnit.SECONDS)) {
++                            level.tickExecutor.shutdownNow();
++                        }
++                    } catch (InterruptedException e) {
++                        Thread.currentThread().interrupt();
++                        level.tickExecutor.shutdownNow();
++                    }
++                }
++            }
 +        }
-+        // SoraPaper end - cleanly shut down Layer 3 executors
-         // Paper start - Improved watchdog support - move final shutdown items here
-         Util.shutdownExecutors();
-         this.onServerExit();
++        // SoraPaper end - cleanly shut down async executors
++
+         // Paper start - rewrite chunk system
+         // note: make sure we call deactivateTicketsOnClosing
+         for (final ServerLevel world : this.getAllLevels()) {
+@@ -1166,6 +_,7 @@
+         this.taskExecutionTime = 0L;
+ 
+         this.addTickTime(time);
++        dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.recordGlobalTick(this, Math.max(0L, now - currStart)); // SoraPaper - global MSPT adaptive scaling when use-per-world-mspt=false
+     }
+ 
+     private void runAllTasksAtTickStart() {
 @@ -1287,6 +_,10 @@
              org.spigotmc.WatchdogThread.tick();
              // Paper end
@@ -108,17 +140,28 @@
      protected void tickChildren(final BooleanSupplier haveTime) {
          ProfilerFiller profiler = Profiler.get();
          this.getPlayerList().getPlayers().forEach(playerx -> playerx.connection.suspendFlushing());
-@@ -1811,6 +_,9 @@
+@@ -1811,7 +_,20 @@
          this.updateEffectiveRespawnData();
  
          this.isIteratingOverLevels = true; // Paper - Throw exception on world create while being ticked
-+        // Leaf start - SparklyPaper - parallel world ticking
++        // Leaf / SoraPaper start - parallel world ticking (bounded tryAcquire, overlap prevention, safe timeout isolation)
 +        java.util.ArrayDeque<java.util.concurrent.Future<ServerLevel>> tasks = new java.util.ArrayDeque<>();
++        boolean pwtTimedOut = false;
++        final long pwtTimeoutMs = dev.soramc.sorapaper.config.SoraRuntimeConfig.get().pwtTimeoutMs();
 +        try {
          for (ServerLevel level : this.getAllLevels()) {
++            if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++                final java.util.concurrent.Future<ServerLevel> existingInFlight = level.sorapaper$inFlightPwtFuture;
++                if (existingInFlight != null && !existingInFlight.isDone()) {
++                    LOGGER.error("[SoraPaper] PWT: Skipping world {} this tick because previous tick future is still running (preventing concurrent tick corruption).", level.dimension().identifier());
++                    pwtTimedOut = true;
++                    continue;
++                }
++            }
              level.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
              level.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent
-@@ -1819,20 +_,61 @@
+             level.updateLagCompensationTick(); // Paper - lag compensation
+@@ -1819,22 +_,91 @@
              profiler.push(() -> level + " " + level.dimension().identifier());
              profiler.push("tick");
  
@@ -129,19 +172,32 @@
 -                level.fillReportDetails(report);
 -                throw new ReportedException(report);
 +            if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
-+                serverLevelTickingSemaphore.acquire();
-+                tasks.add(
-+                    level.tickExecutor.submit(() -> {
++                if (!serverLevelTickingSemaphore.tryAcquire(pwtTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
++                    pwtTimedOut = true;
++                    LOGGER.error("[SoraPaper] PWT: Timed out waiting {}ms for semaphore permit before submitting world {}", pwtTimeoutMs, level.dimension().identifier());
++                    org.spigotmc.WatchdogThread.dumpParallelWorldAndTrackerThreads("PWT semaphore tryAcquire timed out after " + pwtTimeoutMs + "ms");
++                    profiler.pop();
++                    profiler.pop();
++                    break;
++                }
++                try {
++                    final java.util.concurrent.Future<ServerLevel> submitted = level.tickExecutor.submit(() -> {
 +                        ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread currentThread = (ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread) Thread.currentThread();
 +                        currentThread.currentTickingServerLevel = level;
 +                        try {
 +                            tickLevel(level, haveTime); // Leaf / SoraPaper - parallel world ticking
 +                        } finally {
 +                            level.explosionDensityCache.clear(); // Paper / SoraPaper - cleared on level's own thread to prevent explosion race (fixes Leaf 0188 bug)
++                            level.sorapaper$inFlightPwtFuture = null;
 +                            serverLevelTickingSemaphore.release();
 +                        }
-+                    }, level)
-+                );
++                    }, level);
++                    level.sorapaper$inFlightPwtFuture = submitted;
++                    tasks.add(submitted);
++                } catch (Throwable submitError) {
++                    serverLevelTickingSemaphore.release();
++                    throw submitError;
++                }
 +            } else {
 +                tickLevel(level, haveTime);
 +                level.explosionDensityCache.clear(); // Paper - Optimize explosions
@@ -154,7 +210,6 @@
 +        }
 +            if (!tasks.isEmpty()) {
 +                // SoraPaper start - bounded shared-deadline wait with Watchdog thread dump (replaces unbounded Future#get())
-+                final long pwtTimeoutMs = dev.soramc.sorapaper.config.SoraRuntimeConfig.get().pwtTimeoutMs();
 +                final dev.soramc.sorapaper.async.SoraBoundedTaskWaiter.BatchOutcome outcome =
 +                    dev.soramc.sorapaper.async.SoraBoundedTaskWaiter.awaitAll(
 +                        tasks,
@@ -164,6 +219,13 @@
 +                            "ParallelWorldTicking timed out after " + ctx.elapsedMs() + "ms (" + ctx.completedCount() + "/" + ctx.totalCount() + " worlds)"
 +                        )
 +                    );
++                if (outcome.timedOut()) {
++                    pwtTimedOut = true;
++                    LOGGER.error(
++                        "[SoraPaper] PWT timed out ({}/{} worlds finished in {}ms); deferring concurrent post-tick steps for stalled worlds until their workers finish.",
++                        outcome.completedCount(), outcome.totalCount(), outcome.elapsedMs()
++                    );
++                }
 +                if (outcome.firstFailure() != null) {
 +                    final Throwable cause = outcome.firstFailure();
 +                    if (cause instanceof ReportedException reported) {
@@ -183,17 +245,41 @@
 +        // Leaf / SoraPaper end - SparklyPaper - parallel world ticking
          this.isIteratingOverLevels = false; // Paper - Throw exception on world create while being ticked
  
-+        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) { for (ServerLevel world : getAllLevels()) { world.leaf$asyncTracker.onTickEnd(); } } // Leaf - Multithreaded tracker
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) {
++            for (ServerLevel world : getAllLevels()) {
++                final java.util.concurrent.Future<ServerLevel> inFlight = world.sorapaper$inFlightPwtFuture;
++                if (inFlight == null || inFlight.isDone()) {
++                    world.leaf$asyncTracker.onTickEnd();
++                }
++            }
++        } // Leaf / SoraPaper - Multithreaded tracker (never drains a world still stalled in PWT)
 +
          profiler.popPush("connection");
-         this.tickConnection();
+-        this.tickConnection();
++        if (!pwtTimedOut) {
++            this.tickConnection();
++        }
          profiler.popPush("players");
-@@ -1921,6 +_,8 @@
+         this.playerList.tick();
+         profiler.popPush("debugSubscribers");
+@@ -1921,6 +_,20 @@
          Map<ResourceKey<Level>, ServerLevel> oldLevels = this.levels;
          Map<ResourceKey<Level>, ServerLevel> newLevels = Maps.newLinkedHashMap(oldLevels);
          newLevels.remove(level.dimension());
-+        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) level.tickExecutor.shutdown(); // Leaf - SparklyPaper - parallel world ticking (We remove it in here instead of ServerLevel.close() because ServerLevel.close() is never called!)
-+        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) { level.leaf$asyncTracker.onTickEnd(); } // Leaf - Multithreaded tracker
++        // Leaf / SoraPaper start - clean dynamic world unload (PWT buffered reads + scaler/config eviction)
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            level.prepareShutdown();
++            if (level.tickExecutor != null) {
++                level.tickExecutor.shutdown();
++            }
++        }
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) {
++            level.leaf$asyncTracker.onTickEnd();
++        }
++        final String unloadedWorldName = level.getWorld().getName();
++        dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.removeWorld(unloadedWorldName);
++        dev.soramc.sorapaper.config.SoraWorldConfig.evict(unloadedWorldName);
++        // Leaf / SoraPaper end
          this.levels = Collections.unmodifiableMap(newLevels);
      }
      // CraftBukkit end

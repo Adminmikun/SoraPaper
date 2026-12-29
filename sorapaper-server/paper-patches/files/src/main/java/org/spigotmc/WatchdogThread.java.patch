@@ -25,7 +25,7 @@
 +        for (final Thread thread : Thread.getAllStackTraces().keySet()) {
 +            final String name = thread.getName();
 +            if (thread instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread
-+                || (name != null && (name.startsWith("SoraPaper Async Tracker") || name.startsWith("Leaf Async Tracker") || name.startsWith("SparklyPaper")))) {
++                || (name != null && (name.startsWith("SoraPaper Async Tracker") || name.startsWith("SoraPaper Level Ticking") || name.startsWith("Leaf Async Tracker")))) {
 +                final ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(thread.threadId(), Integer.MAX_VALUE);
 +                if (info != null) {
 +                    WatchdogThread.dumpThread(info, logger);

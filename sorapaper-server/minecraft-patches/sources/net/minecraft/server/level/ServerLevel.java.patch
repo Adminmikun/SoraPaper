@@ -21,11 +21,12 @@
  
      // CraftBukkit start
      private final ResourceKey<LevelStem> typeKey;
-@@ -237,6 +_,57 @@
+@@ -237,6 +_,76 @@
      private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
      public final org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(DATA_TYPE_REGISTRY);
      private final alternate.current.wire.WireHandler wireHandler = new alternate.current.wire.WireHandler(this); // Paper - optimize redstone (Alternate Current)
 +    public final org.dreeam.leaf.async.tracker.AsyncTracker leaf$asyncTracker = new org.dreeam.leaf.async.tracker.AsyncTracker(this); // Leaf / SoraPaper - Hardened Async Entity Tracker
++    public volatile java.util.concurrent.@Nullable Future<ServerLevel> sorapaper$inFlightPwtFuture; // SoraPaper - PWT overlap prevention
 +
 +    // SoraPaper start - per-world MSPT tracking, Adaptive Scaler feed & Fish PWT API
 +    public final ca.spottedleaf.common.time.TickData sorapaper$tickTimes5s = new ca.spottedleaf.common.time.TickData(java.util.concurrent.TimeUnit.SECONDS.toNanos(5L));
@@ -57,6 +58,24 @@
 +        dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.recordWorldTick(this, durationNs);
 +    }
 +
++    public ca.spottedleaf.common.time.TickData.@Nullable TickReportData sorapaper$generateTickReport5s(final long now, final long nsPerTick) {
++        synchronized (this.sorapaper$tickStatsLock) {
++            return this.sorapaper$tickTimes5s.generateTickReport(null, now, nsPerTick);
++        }
++    }
++
++    public ca.spottedleaf.common.time.TickData.@Nullable TickReportData sorapaper$generateTickReport10s(final long now, final long nsPerTick) {
++        synchronized (this.sorapaper$tickStatsLock) {
++            return this.sorapaper$tickTimes10s.generateTickReport(null, now, nsPerTick);
++        }
++    }
++
++    public ca.spottedleaf.common.time.TickData.@Nullable TickReportData sorapaper$generateTickReport1m(final long now, final long nsPerTick) {
++        synchronized (this.sorapaper$tickStatsLock) {
++            return this.sorapaper$tickTimes1m.generateTickReport(null, now, nsPerTick);
++        }
++    }
++
 +    public long[] sorapaper$getRecentTickTimesNanos() {
 +        synchronized (this.sorapaper$tickStatsLock) {
 +            return this.sorapaper$recentTickTimesNanos.clone();
@@ -83,19 +102,19 @@
          this.chunkDataController = new ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.ChunkDataController((ServerLevel)(Object)this, this.chunkTaskScheduler);
          // Paper end - rewrite chunk system
          this.getCraftServer().addWorld(this.getWorld()); // CraftBukkit
-+        // Leaf start - SparklyPaper - parallel world ticking
++        // Leaf / SoraPaper start - parallel world ticking
 +        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
-+            this.tickExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(new org.dreeam.leaf.async.world.SparklyPaperServerLevelTickExecutorThreadFactory(this.getWorld().getName()));
++            this.tickExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(new dev.soramc.sorapaper.async.SoraLevelTickThreadFactory(this.getWorld().getName()));
 +            this.asyncReadRequestQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
 +        } else {
 +            this.tickExecutor = null;
 +            this.asyncReadRequestQueue = null;
 +        }
-+        // Leaf end - SparklyPaper - parallel world ticking
++        // Leaf / SoraPaper end - parallel world ticking
      }
  
      // Paper start
-@@ -795,10 +_,148 @@
+@@ -795,10 +_,151 @@
          return previous;
      }
  
@@ -106,6 +125,9 @@
 +
 +    public void prepareShutdown() {
 +        this.isShuttingDown = true;
++        if (this.asyncReadRequestQueue == null) {
++            return;
++        }
 +        org.dreeam.leaf.async.world.WorldReadRequest req;
 +        int clearedRequests = 0;
 +        while ((req = this.asyncReadRequestQueue.poll()) != null) {
@@ -280,7 +302,7 @@
          this.debugSynchronizers.tick(this.server.debugSubscribers());
          profiler.pop();
 +        this.environmentAttributes().invalidateTickCache();
-+        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) { this.leaf$asyncTracker.onEntitiesTickEnd(); } // Leaf - Multithreaded tracker
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER && !dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) { this.leaf$asyncTracker.onEntitiesTickEnd(); } // Leaf / SoraPaper - keep TrackerCtx#handle strictly on Main Thread when PWT is active
      }
  
      @Override

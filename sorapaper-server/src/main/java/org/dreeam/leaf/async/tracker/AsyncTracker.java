@@ -2,7 +2,8 @@
  * Leaf / SoraPaper — Hardened Async Entity Tracker (GPL-3.0-only)
  * Derived from Winds-Studio/Leaf (ver/26.2) -> Bloom-host/Petal -> Airplane
  * Hardened in SoraPaper with SoraBoundedTaskWaiter bounded timeout, Watchdog dump callback,
- * post-entity-tick read barrier (0331), and per-ServerLevel future isolation.
+ * post-entity-tick read barrier (0331), overlap prevention on timed-out workers,
+ * per-future exception isolation, guaranteed local.reset() in finally, and per-ServerLevel state.
  */
 package org.dreeam.leaf.async.tracker;
 
@@ -14,6 +15,7 @@ import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -26,6 +28,7 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.spigotmc.WatchdogThread;
 
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
@@ -44,6 +47,7 @@ public final class AsyncTracker {
 
     private final ServerLevel world;
     private volatile Future<TrackerCtx> @Nullable [] fut;
+    private volatile Future<TrackerCtx> @Nullable [] inFlightTimedOut;
     private final TrackerCtx local;
 
     public AsyncTracker(ServerLevel world) {
@@ -73,6 +77,20 @@ public final class AsyncTracker {
         return this.local;
     }
 
+    private boolean hasUnfinishedTimedOutWorkers() {
+        final Future<TrackerCtx>[] stalled = this.inFlightTimedOut;
+        if (stalled == null) {
+            return false;
+        }
+        for (final Future<TrackerCtx> f : stalled) {
+            if (f != null && !f.isDone()) {
+                return true;
+            }
+        }
+        this.inFlightTimedOut = null;
+        return false;
+    }
+
     public void tick(ServerLevel world, ReferenceList<Entity> trackerEntities) {
         handlePlayer(world);
         int len = trackerEntities.size();
@@ -81,6 +99,15 @@ public final class AsyncTracker {
         }
         final FixedThreadExecutor executor = TRACKER_EXECUTOR;
         if (executor == null) {
+            return;
+        }
+        // SoraPaper: never launch an overlapping async tracker batch while a previously timed-out
+        // worker is still running against ServerEntity state in this world.
+        if (hasUnfinishedTimedOutWorkers()) {
+            MinecraftServer.LOGGER.warn(
+                "[SoraPaper] Skipping async tracker launch for {} while timed-out worker futures are still finishing.",
+                world.dimension().identifier()
+            );
             return;
         }
         Entity[] raw = trackerEntities.getRawDataUnchecked();
@@ -141,73 +168,93 @@ public final class AsyncTracker {
             }
         }
         this.fut = null;
-        handle(this.world, task, local);
-        local.reset();
+        try {
+            handle(this.world, task, local);
+        } finally {
+            local.reset();
+        }
     }
 
     public void onTickEnd() {
         Future<TrackerCtx>[] task = this.fut;
         TrackerCtx local = this.local;
         this.fut = null;
-        handle(this.world, task, local);
-        local.reset();
+        try {
+            handle(this.world, task, local);
+        } finally {
+            local.reset();
+        }
     }
 
-    private static void handle(ServerLevel world, Future<TrackerCtx> @Nullable [] futures, TrackerCtx local) {
-        try {
-            if (futures == null) {
-                local.handle(new Object2ObjectOpenHashMap[0]);
-                return;
-            }
-            // SoraPaper start - bounded shared-deadline wait with Watchdog dump callback
-            final long timeoutMs = SoraRuntimeConfig.get().asyncTrackerTickEndTimeoutMs();
-            final String label = "AsyncEntityTracker[" + world.dimension().identifier() + "]";
-            final SoraBoundedTaskWaiter.BatchOutcome outcome = SoraBoundedTaskWaiter.awaitArray(
-                futures,
-                timeoutMs,
-                label,
-                ctx -> WatchdogThread.dumpParallelWorldAndTrackerThreads(label + " timed out after " + ctx.elapsedMs() + "ms")
-            );
-            if (outcome.interrupted()) {
-                return;
-            }
-            if (outcome.timedOut()) {
-                // Cancel incomplete worker tasks to prevent stale writes, then drain any completed slices safely.
-                for (Future<TrackerCtx> f : futures) {
-                    if (f != null && !f.isDone()) {
-                        f.cancel(false);
-                    }
-                }
-            }
-            TrackerCtx primary = null;
-            @SuppressWarnings("unchecked")
-            Object2ObjectOpenHashMap<ServerPlayerConnection, ObjectArrayList<Packet<?>>>[] packets =
-                new Object2ObjectOpenHashMap[futures.length];
-            int pktIdx = 0;
-            for (Future<TrackerCtx> f : futures) {
-                if (f != null && f.isDone() && !f.isCancelled()) {
-                    final TrackerCtx workerCtx = f.get();
-                    if (primary == null) {
-                        primary = workerCtx;
-                    } else {
-                        packets[pktIdx++] = primary.join(workerCtx);
-                    }
-                }
-            }
-            if (primary == null) {
-                local.handle(new Object2ObjectOpenHashMap[0]);
-            } else {
-                packets[pktIdx++] = primary.join(local);
-                if (pktIdx < packets.length) {
-                    packets = java.util.Arrays.copyOf(packets, pktIdx);
-                }
-                primary.handle(packets);
-            }
-            // SoraPaper end - bounded shared-deadline wait
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException e) {
-            throw new RuntimeException(e);
+    private void handle(ServerLevel world, Future<TrackerCtx> @Nullable [] futures, TrackerCtx local) {
+        if (futures == null) {
+            local.handle(new Object2ObjectOpenHashMap[0]);
+            return;
         }
+        // SoraPaper start - bounded shared-deadline wait with Watchdog dump, overlap guard, and per-future exception isolation
+        final long timeoutMs = SoraRuntimeConfig.get().asyncTrackerTickEndTimeoutMs();
+        final String label = "AsyncEntityTracker[" + world.dimension().identifier() + "]";
+        final SoraBoundedTaskWaiter.BatchOutcome outcome = SoraBoundedTaskWaiter.awaitArray(
+            futures,
+            timeoutMs,
+            label,
+            ctx -> WatchdogThread.dumpParallelWorldAndTrackerThreads(label + " timed out after " + ctx.elapsedMs() + "ms")
+        );
+        if (outcome.interrupted()) {
+            return;
+        }
+        if (outcome.timedOut()) {
+            boolean anyStillRunning = false;
+            for (Future<TrackerCtx> f : futures) {
+                if (f != null && !f.isDone()) {
+                    f.cancel(false);
+                    if (!f.isDone()) {
+                        anyStillRunning = true;
+                    }
+                }
+            }
+            if (anyStillRunning) {
+                this.inFlightTimedOut = futures;
+            }
+        }
+        TrackerCtx primary = null;
+        @SuppressWarnings("unchecked")
+        Object2ObjectOpenHashMap<ServerPlayerConnection, ObjectArrayList<Packet<?>>>[] packets =
+            new Object2ObjectOpenHashMap[futures.length];
+        int pktIdx = 0;
+        for (Future<TrackerCtx> f : futures) {
+            if (f == null || !f.isDone() || f.isCancelled()) {
+                continue;
+            }
+            try {
+                final TrackerCtx workerCtx = f.get();
+                if (primary == null) {
+                    primary = workerCtx;
+                } else {
+                    packets[pktIdx++] = primary.join(workerCtx);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (CancellationException e) {
+                MinecraftServer.LOGGER.warn("[SoraPaper] Async tracker slice cancelled in {}", world.dimension().identifier());
+            } catch (ExecutionException e) {
+                MinecraftServer.LOGGER.error(
+                    "[SoraPaper] Async tracker slice threw an exception in {} (isolated so remaining worlds & tickConnection proceed)",
+                    world.dimension().identifier(),
+                    e.getCause() != null ? e.getCause() : e
+                );
+            }
+        }
+        if (primary == null) {
+            local.handle(new Object2ObjectOpenHashMap[0]);
+        } else {
+            packets[pktIdx++] = primary.join(local);
+            if (pktIdx < packets.length) {
+                packets = java.util.Arrays.copyOf(packets, pktIdx);
+            }
+            primary.handle(packets);
+        }
+        // SoraPaper end - bounded shared-deadline wait
     }
 }

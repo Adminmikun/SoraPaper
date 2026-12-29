@@ -106,11 +106,11 @@ public final class SoraWorldConfig {
         int chunkResendThreshold = Math.max(64, SoraConfigBootstrap.getWorldInt(world, "fps.chunk-resend.block-change-threshold", g.chunkResendBlockThreshold()));
 
         boolean scalerEnabled = SoraConfigBootstrap.getWorldBool(world, "adaptive-scaler.enabled", g.adaptiveScalerEnabled());
-        int simMin = Math.max(2, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.simulation-distance.min", g.adaptiveSimDistMin()));
-        int simMax = Math.max(simMin, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.simulation-distance.max", g.adaptiveSimDistMax()));
+        int simMin = Math.max(2, Math.min(32, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.simulation-distance.min", g.adaptiveSimDistMin())));
+        int simMax = Math.max(simMin, Math.min(32, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.simulation-distance.max", g.adaptiveSimDistMax())));
         boolean viewEnabled = SoraConfigBootstrap.getWorldBool(world, "adaptive-scaler.view-distance.enabled", g.adaptiveViewDistEnabled());
-        int viewMin = Math.max(2, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.view-distance.min", g.adaptiveViewDistMin()));
-        int viewMax = Math.max(viewMin, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.view-distance.max", g.adaptiveViewDistMax()));
+        int viewMin = Math.max(2, Math.min(32, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.view-distance.min", g.adaptiveViewDistMin())));
+        int viewMax = Math.max(viewMin, Math.min(32, SoraConfigBootstrap.getWorldInt(world, "adaptive-scaler.view-distance.max", g.adaptiveViewDistMax())));
 
         return new WorldSnapshot(
             hopperPushCooldown,

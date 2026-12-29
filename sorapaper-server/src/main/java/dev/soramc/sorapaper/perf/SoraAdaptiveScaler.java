@@ -27,29 +27,32 @@ import java.util.function.LongSupplier;
  * <ul>
  *   <li><b>Zero heap allocation on the tick hot path:</b> each world maintains a fixed
  *       {@code long[100]} ring buffer and a fixed {@code long[100]} scratch sort buffer.</li>
+ *   <li><b>Safe Moonrise distance clamping:</b> all simulation and view distances are strictly
+ *       clamped to {@code [MIN_CHUNK_DISTANCE (2), MAX_CHUNK_DISTANCE (32)]}.</li>
  *   <li><b>Dual-speed hysteresis:</b> degrades quickly ({@code degradeCooldownSec}, default 10s)
  *       when {@code meanMspt > degradeMspt || p95Mspt > degradeP95Mspt}; recovers slowly
  *       ({@code recoverCooldownSec}, default 45s) only when
- *       {@code meanMspt < recoverMspt && p95Mspt < recoverP95Mspt}. If an overload follows a
- *       recovery step and {@code revertIncreaseIfOverloaded} is enabled, the just-increased stage
- *       reverts immediately on the next check without waiting for the degrade cooldown.</li>
+ *       {@code meanMspt < recoverMspt && p95Mspt < recoverP95Mspt}. If an overload immediately
+ *       follows a recovery step and {@code revertIncreaseIfOverloaded} is enabled, the just-increased
+ *       stage reverts immediately on the next check without waiting for the degrade cooldown. Any
+ *       non-overloaded check (healthy or deadband) clears the pending revert marker.</li>
  *   <li><b>Strict degradation priority order (protecting PvP &amp; chunk views first):</b>
  *       <ol>
  *         <li>Stage 1: shrink {@code trackingMultiplier} ({@code 1.0 -> minTrackingMultiplier}),
  *             applied <em>only</em> to low-priority entities ({@code ItemEntity},
  *             {@code ExperienceOrb}, {@code ArmorStand}, {@code Marker}).</li>
- *         <li>Stage 2: shrink {@code simulationDistance} ({@code max -> min}) via callback
- *             (e.g. {@code level.moonrise$getPlayerChunkLoader().setTickDistance(newDist)}).</li>
+ *         <li>Stage 2: shrink {@code simulationDistance} ({@code max -> min}) via callback.</li>
  *         <li>Stage 3: optional {@code viewDistance} ({@code max -> min}) only when explicitly
  *             enabled and {@code minViewDistance < maxViewDistance}.</li>
  *       </ol>
- *       Recovery proceeds in reverse priority order (view -&gt; simulation -&gt; tracking) so
- *       gameplay simulation restores first once MSPT stabilizes.</li>
+ *       Recovery proceeds in reverse priority order (view -&gt; simulation -&gt; tracking).</li>
  * </ul>
  */
 public final class SoraAdaptiveScaler {
 
     public static final int SAMPLE_WINDOW = 100;
+    public static final int MIN_CHUNK_DISTANCE = 2;
+    public static final int MAX_CHUNK_DISTANCE = 32;
     public static final String GLOBAL_WORLD_KEY = "__global__";
 
     private static final double NANOS_TO_MS = 1.0e-6;
@@ -57,7 +60,7 @@ public final class SoraAdaptiveScaler {
     private static final double EPSILON = 1.0e-6;
 
     /**
-     * Immutable configuration snapshot for {@link SoraAdaptiveScaler}.
+     * Immutable global configuration snapshot for {@link SoraAdaptiveScaler}.
      */
     public record Config(
         boolean enabled,
@@ -92,12 +95,12 @@ public final class SoraAdaptiveScaler {
             minTrackingMultiplier = clamp(minTrackingMultiplier, 0.25, 1.0);
             trackingStepDown = Math.max(0.01, trackingStepDown);
             trackingStepUp = Math.max(0.01, trackingStepUp);
-            minSimDistance = Math.max(2, minSimDistance);
-            maxSimDistance = Math.max(minSimDistance, maxSimDistance);
+            minSimDistance = clampInt(minSimDistance, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE);
+            maxSimDistance = clampInt(maxSimDistance, minSimDistance, MAX_CHUNK_DISTANCE);
             simStepDown = Math.max(1, simStepDown);
             simStepUp = Math.max(1, simStepUp);
-            minViewDistance = Math.max(2, minViewDistance);
-            maxViewDistance = Math.max(minViewDistance, maxViewDistance);
+            minViewDistance = clampInt(minViewDistance, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE);
+            maxViewDistance = clampInt(maxViewDistance, minViewDistance, MAX_CHUNK_DISTANCE);
             viewStepDown = Math.max(1, viewStepDown);
             viewStepUp = Math.max(1, viewStepUp);
         }
@@ -132,6 +135,37 @@ public final class SoraAdaptiveScaler {
                 1,
                 1
             );
+        }
+
+        public WorldBounds defaultWorldBounds() {
+            return new WorldBounds(
+                this.enabled,
+                this.minSimDistance,
+                this.maxSimDistance,
+                this.viewDistanceEnabled,
+                this.minViewDistance,
+                this.maxViewDistance
+            );
+        }
+    }
+
+    /**
+     * Per-world override bounds (from {@code worlds.<name>.adaptive-scaler.*}) clamped safely to
+     * {@code [2, 32]}.
+     */
+    public record WorldBounds(
+        boolean enabled,
+        int minSimDistance,
+        int maxSimDistance,
+        boolean viewDistanceEnabled,
+        int minViewDistance,
+        int maxViewDistance
+    ) {
+        public WorldBounds {
+            minSimDistance = clampInt(minSimDistance, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE);
+            maxSimDistance = clampInt(maxSimDistance, minSimDistance, MAX_CHUNK_DISTANCE);
+            minViewDistance = clampInt(minViewDistance, MIN_CHUNK_DISTANCE, MAX_CHUNK_DISTANCE);
+            maxViewDistance = clampInt(maxViewDistance, minViewDistance, MAX_CHUNK_DISTANCE);
         }
     }
 
@@ -173,26 +207,20 @@ public final class SoraAdaptiveScaler {
     }
 
     /**
-     * Applies a reloaded configuration and clamps existing per-world state into any updated bounds.
+     * Applies a reloaded configuration and clamps existing per-world state into updated bounds,
+     * clearing pending revert markers so post-reload transitions never snap back out of bounds.
      */
     public void updateConfig(final Config newConfig) {
         final Config validated = Objects.requireNonNull(newConfig, "newConfig");
         this.config = validated;
+        final WorldBounds defaults = validated.defaultWorldBounds();
         for (final WorldScalerState state : this.worldStates.values()) {
-            state.reconcileConfig(validated);
+            state.reconcileConfig(validated, defaults);
         }
     }
 
     /**
-     * Records one tick duration (in nanoseconds) for {@code worldName} and evaluates scaling when
-     * {@code checkIntervalTicks} ticks have elapsed.
-     *
-     * @param worldName            world identifier (routed to {@link #GLOBAL_WORLD_KEY} when
-     *                             {@code usePerWorldMspt} is {@code false})
-     * @param tickDurationNanos    measured tick time in nanoseconds
-     * @param simDistanceCallback  optional callback invoked when simulation distance changes
-     * @param viewDistanceCallback optional callback invoked when view distance changes
-     * @return {@code true} if an evaluation ran and mutated at least one scaling parameter
+     * Records one tick duration (in nanoseconds) for {@code worldName} using global config bounds.
      */
     public boolean recordTick(
         final String worldName,
@@ -200,10 +228,40 @@ public final class SoraAdaptiveScaler {
         final @Nullable IntConsumer simDistanceCallback,
         final @Nullable IntConsumer viewDistanceCallback
     ) {
+        return recordTick(worldName, tickDurationNanos, null, simDistanceCallback, viewDistanceCallback);
+    }
+
+    /**
+     * Records one tick duration (in nanoseconds) for {@code worldName} with optional per-world
+     * {@link WorldBounds} overrides.
+     */
+    public boolean recordTick(
+        final String worldName,
+        final long tickDurationNanos,
+        final @Nullable WorldBounds worldBounds,
+        final @Nullable IntConsumer simDistanceCallback,
+        final @Nullable IntConsumer viewDistanceCallback
+    ) {
         final Config cfg = this.config;
+        final WorldBounds bounds = worldBounds != null ? worldBounds : cfg.defaultWorldBounds();
         final String key = cfg.usePerWorldMspt() ? Objects.requireNonNull(worldName, "worldName") : GLOBAL_WORLD_KEY;
-        final WorldScalerState state = this.worldStates.computeIfAbsent(key, ignored -> new WorldScalerState(cfg));
-        return state.recordAndMaybeEvaluate(tickDurationNanos, cfg, this.nanoTimeSupplier, simDistanceCallback, viewDistanceCallback);
+        final WorldScalerState state = this.worldStates.computeIfAbsent(key, ignored -> new WorldScalerState(bounds));
+        return state.recordAndMaybeEvaluate(tickDurationNanos, cfg, bounds, this.nanoTimeSupplier, simDistanceCallback, viewDistanceCallback);
+    }
+
+    /**
+     * Records a single global server tick when {@code usePerWorldMspt == false}, ensuring the
+     * 100-tick window advances strictly once per server tick rather than once per world.
+     */
+    public boolean recordGlobalTick(
+        final long tickDurationNanos,
+        final @Nullable IntConsumer simDistanceCallback,
+        final @Nullable IntConsumer viewDistanceCallback
+    ) {
+        final Config cfg = this.config;
+        final WorldBounds bounds = cfg.defaultWorldBounds();
+        final WorldScalerState state = this.worldStates.computeIfAbsent(GLOBAL_WORLD_KEY, ignored -> new WorldScalerState(bounds));
+        return state.recordAndMaybeEvaluate(tickDurationNanos, cfg, bounds, this.nanoTimeSupplier, simDistanceCallback, viewDistanceCallback);
     }
 
     /**
@@ -245,7 +303,7 @@ public final class SoraAdaptiveScaler {
     }
 
     /**
-     * Removes cached state when a world unloads.
+     * Removes cached state when a world unloads to prevent memory leaks.
      */
     public void removeWorld(final String worldName) {
         if (worldName != null) {
@@ -280,33 +338,41 @@ public final class SoraAdaptiveScaler {
         private int previousSimDistance;
         private int previousViewDistance;
 
-        WorldScalerState(final Config cfg) {
-            this.simulationDistance = cfg.maxSimDistance();
-            this.previousSimDistance = cfg.maxSimDistance();
-            this.viewDistance = cfg.maxViewDistance();
-            this.previousViewDistance = cfg.maxViewDistance();
+        WorldScalerState(final WorldBounds bounds) {
+            this.simulationDistance = bounds.maxSimDistance();
+            this.previousSimDistance = bounds.maxSimDistance();
+            this.viewDistance = bounds.maxViewDistance();
+            this.previousViewDistance = bounds.maxViewDistance();
         }
 
-        synchronized void reconcileConfig(final Config cfg) {
-            if (!cfg.enabled()) {
+        synchronized void reconcileConfig(final Config cfg, final WorldBounds bounds) {
+            this.lastAction = LastAction.NONE;
+            if (!cfg.enabled() || !bounds.enabled()) {
                 this.trackingMultiplier = 1.0;
-                this.simulationDistance = cfg.maxSimDistance();
-                this.viewDistance = cfg.maxViewDistance();
-                this.lastAction = LastAction.NONE;
+                this.previousTrackingMultiplier = 1.0;
+                this.simulationDistance = bounds.maxSimDistance();
+                this.previousSimDistance = this.simulationDistance;
+                this.viewDistance = bounds.maxViewDistance();
+                this.previousViewDistance = this.viewDistance;
                 return;
             }
             if (!cfg.trackingScaleEnabled()) {
                 this.trackingMultiplier = 1.0;
+                this.previousTrackingMultiplier = 1.0;
             } else {
                 this.trackingMultiplier = clamp(this.trackingMultiplier, cfg.minTrackingMultiplier(), 1.0);
+                this.previousTrackingMultiplier = clamp(this.previousTrackingMultiplier, cfg.minTrackingMultiplier(), 1.0);
             }
-            this.simulationDistance = clampInt(this.simulationDistance, cfg.minSimDistance(), cfg.maxSimDistance());
-            this.viewDistance = clampInt(this.viewDistance, cfg.minViewDistance(), cfg.maxViewDistance());
+            this.simulationDistance = clampInt(this.simulationDistance, bounds.minSimDistance(), bounds.maxSimDistance());
+            this.previousSimDistance = clampInt(this.previousSimDistance, bounds.minSimDistance(), bounds.maxSimDistance());
+            this.viewDistance = clampInt(this.viewDistance, bounds.minViewDistance(), bounds.maxViewDistance());
+            this.previousViewDistance = clampInt(this.previousViewDistance, bounds.minViewDistance(), bounds.maxViewDistance());
         }
 
         synchronized boolean recordAndMaybeEvaluate(
             final long tickDurationNanos,
             final Config cfg,
+            final WorldBounds bounds,
             final LongSupplier nanoTimeSupplier,
             final @Nullable IntConsumer simDistanceCallback,
             final @Nullable IntConsumer viewDistanceCallback
@@ -318,9 +384,15 @@ public final class SoraAdaptiveScaler {
                 this.sampleCount++;
             }
 
-            if (!cfg.enabled()) {
+            if (!cfg.enabled() || !bounds.enabled()) {
                 return false;
             }
+
+            // Clamp active distances into any updated per-world bounds before evaluation.
+            this.simulationDistance = clampInt(this.simulationDistance, bounds.minSimDistance(), bounds.maxSimDistance());
+            this.previousSimDistance = clampInt(this.previousSimDistance, bounds.minSimDistance(), bounds.maxSimDistance());
+            this.viewDistance = clampInt(this.viewDistance, bounds.minViewDistance(), bounds.maxViewDistance());
+            this.previousViewDistance = clampInt(this.previousViewDistance, bounds.minViewDistance(), bounds.maxViewDistance());
 
             this.ticksSinceCheck++;
             if (this.ticksSinceCheck < cfg.checkIntervalTicks()) {
@@ -329,7 +401,7 @@ public final class SoraAdaptiveScaler {
             this.ticksSinceCheck = 0;
 
             computeStatsZeroAlloc();
-            return evaluate(cfg, nanoTimeSupplier.getAsLong(), simDistanceCallback, viewDistanceCallback);
+            return evaluate(cfg, bounds, nanoTimeSupplier.getAsLong(), simDistanceCallback, viewDistanceCallback);
         }
 
         private void computeStatsZeroAlloc() {
@@ -353,6 +425,7 @@ public final class SoraAdaptiveScaler {
 
         private boolean evaluate(
             final Config cfg,
+            final WorldBounds bounds,
             final long nowNs,
             final @Nullable IntConsumer simDistanceCallback,
             final @Nullable IntConsumer viewDistanceCallback
@@ -361,9 +434,9 @@ public final class SoraAdaptiveScaler {
             final boolean healthy = this.meanMspt < cfg.recoverMspt() && this.p95Mspt < cfg.recoverP95Mspt();
 
             if (overloaded) {
-                // Fast snap-back if the previous evaluation had just stepped up a parameter.
+                // Fast snap-back if the immediately preceding check had just stepped up a parameter.
                 if (cfg.revertIncreaseIfOverloaded() && isRecoveryAction(this.lastAction)) {
-                    return revertLastRecovery(nowNs, simDistanceCallback, viewDistanceCallback);
+                    return revertLastRecovery(nowNs, cfg, bounds, simDistanceCallback, viewDistanceCallback);
                 }
 
                 final long degradeCooldownNs = cfg.degradeCooldownSec() * SECONDS_TO_NANOS;
@@ -379,8 +452,8 @@ public final class SoraAdaptiveScaler {
                 }
 
                 // Stage 2: lower simulation distance once tracking multiplier hit its floor.
-                if (cfg.simDistanceEnabled() && this.simulationDistance > cfg.minSimDistance()) {
-                    final int nextSim = Math.max(cfg.minSimDistance(), this.simulationDistance - cfg.simStepDown());
+                if (cfg.simDistanceEnabled() && this.simulationDistance > bounds.minSimDistance()) {
+                    final int nextSim = Math.max(bounds.minSimDistance(), this.simulationDistance - cfg.simStepDown());
                     if (nextSim != this.simulationDistance) {
                         this.simulationDistance = nextSim;
                         markDegraded(nowNs);
@@ -392,10 +465,10 @@ public final class SoraAdaptiveScaler {
                 }
 
                 // Stage 3: optional view distance shrink only when explicitly enabled & min < max.
-                if (cfg.viewDistanceEnabled()
-                    && cfg.minViewDistance() < cfg.maxViewDistance()
-                    && this.viewDistance > cfg.minViewDistance()) {
-                    final int nextView = Math.max(cfg.minViewDistance(), this.viewDistance - cfg.viewStepDown());
+                if (bounds.viewDistanceEnabled()
+                    && bounds.minViewDistance() < bounds.maxViewDistance()
+                    && this.viewDistance > bounds.minViewDistance()) {
+                    final int nextView = Math.max(bounds.minViewDistance(), this.viewDistance - cfg.viewStepDown());
                     if (nextView != this.viewDistance) {
                         this.viewDistance = nextView;
                         markDegraded(nowNs);
@@ -408,6 +481,12 @@ public final class SoraAdaptiveScaler {
                 return false;
             }
 
+            // Every non-overloaded check (both healthy and neutral deadband) confirms the previous
+            // recovery held cleanly, so clear any pending immediate-revert marker first.
+            if (isRecoveryAction(this.lastAction)) {
+                this.lastAction = LastAction.NONE;
+            }
+
             if (healthy) {
                 final long recoverCooldownNs = cfg.recoverCooldownSec() * SECONDS_TO_NANOS;
                 if (this.hasDegraded && (nowNs - this.lastDegradeTimeNs) < recoverCooldownNs) {
@@ -418,11 +497,11 @@ public final class SoraAdaptiveScaler {
                 }
 
                 // Reverse recovery order: restore view -> simulation -> tracking.
-                if (cfg.viewDistanceEnabled()
-                    && cfg.minViewDistance() < cfg.maxViewDistance()
-                    && this.viewDistance < cfg.maxViewDistance()) {
+                if (bounds.viewDistanceEnabled()
+                    && bounds.minViewDistance() < bounds.maxViewDistance()
+                    && this.viewDistance < bounds.maxViewDistance()) {
                     this.previousViewDistance = this.viewDistance;
-                    final int nextView = Math.min(cfg.maxViewDistance(), this.viewDistance + cfg.viewStepUp());
+                    final int nextView = Math.min(bounds.maxViewDistance(), this.viewDistance + cfg.viewStepUp());
                     if (nextView != this.viewDistance) {
                         this.viewDistance = nextView;
                         markRecovered(nowNs, LastAction.RECOVERED_VIEW);
@@ -433,9 +512,9 @@ public final class SoraAdaptiveScaler {
                     }
                 }
 
-                if (cfg.simDistanceEnabled() && this.simulationDistance < cfg.maxSimDistance()) {
+                if (cfg.simDistanceEnabled() && this.simulationDistance < bounds.maxSimDistance()) {
                     this.previousSimDistance = this.simulationDistance;
-                    final int nextSim = Math.min(cfg.maxSimDistance(), this.simulationDistance + cfg.simStepUp());
+                    final int nextSim = Math.min(bounds.maxSimDistance(), this.simulationDistance + cfg.simStepUp());
                     if (nextSim != this.simulationDistance) {
                         this.simulationDistance = nextSim;
                         markRecovered(nowNs, LastAction.RECOVERED_SIM);
@@ -455,16 +534,13 @@ public final class SoraAdaptiveScaler {
                 return false;
             }
 
-            // Neutral hysteresis deadband: clear pending revert marker once a full check passes
-            // without overload.
-            if (isRecoveryAction(this.lastAction)) {
-                this.lastAction = LastAction.NONE;
-            }
             return false;
         }
 
         private boolean revertLastRecovery(
             final long nowNs,
+            final Config cfg,
+            final WorldBounds bounds,
             final @Nullable IntConsumer simDistanceCallback,
             final @Nullable IntConsumer viewDistanceCallback
         ) {
@@ -472,18 +548,18 @@ public final class SoraAdaptiveScaler {
             markDegraded(nowNs);
             return switch (action) {
                 case RECOVERED_TRACKING -> {
-                    this.trackingMultiplier = this.previousTrackingMultiplier;
+                    this.trackingMultiplier = clamp(this.previousTrackingMultiplier, cfg.minTrackingMultiplier(), 1.0);
                     yield true;
                 }
                 case RECOVERED_SIM -> {
-                    this.simulationDistance = this.previousSimDistance;
+                    this.simulationDistance = clampInt(this.previousSimDistance, bounds.minSimDistance(), bounds.maxSimDistance());
                     if (simDistanceCallback != null) {
                         simDistanceCallback.accept(this.simulationDistance);
                     }
                     yield true;
                 }
                 case RECOVERED_VIEW -> {
-                    this.viewDistance = this.previousViewDistance;
+                    this.viewDistance = clampInt(this.previousViewDistance, bounds.minViewDistance(), bounds.maxViewDistance());
                     if (viewDistanceCallback != null) {
                         viewDistanceCallback.accept(this.viewDistance);
                     }

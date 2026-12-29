@@ -203,6 +203,9 @@ public final class ChunkDrawCallCaps {
         if (cap < 0) {
             return true;
         }
+        if (cap == 0) {
+            return false;
+        }
         int count = 0;
         for (final BlockEntity existing : chunk.getBlockEntities().values()) {
             if (existing != null && !existing.isRemoved() && classifyBlockEntityType(existing.getType()) == capType) {
@@ -267,6 +270,9 @@ public final class ChunkDrawCallCaps {
         if (limits.exemptForeignPdc() && hasForeignPdc) {
             return true;
         }
+        if (cap == 0) {
+            return false;
+        }
 
         final ChunkEntitySlices slices = ((ChunkSystemLevel) level)
             .moonrise$getEntityLookup()
@@ -305,6 +311,9 @@ public final class ChunkDrawCallCaps {
         final int cap = limits.limitFor(capType);
         if (cap < 0) {
             return true;
+        }
+        if (cap == 0) {
+            return false;
         }
 
         int count = 0;

@@ -171,4 +171,132 @@ class SoraAdaptiveScalerTest {
         assertEquals(7, viewDist.get());
         assertFalse(scaler.getConfig().viewDistanceEnabled());
     }
+
+    @Test
+    void healthyCheckDuringRecoverCooldownClearsLastActionSoLaterSpikeUsesStage1() {
+        final AtomicLong clock = new AtomicLong(1_000L * SEC);
+        final SoraAdaptiveScaler.Config cfg = SoraAdaptiveScaler.Config.defaults();
+        final SoraAdaptiveScaler scaler = new SoraAdaptiveScaler(cfg, clock::get);
+        final AtomicInteger simDist = new AtomicInteger(cfg.maxSimDistance());
+        final AtomicInteger viewDist = new AtomicInteger(cfg.maxViewDistance());
+
+        // Degrade tracking to 0.65 floor (4 steps) + simDist 4 -> 3 (5th step)
+        for (int step = 0; step < 5; step++) {
+            clock.addAndGet(11L * SEC);
+            feedWindow(scaler, "world", 100, 42L * MS, simDist, viewDist);
+        }
+        assertEquals(0.65, scaler.getTrackingMultiplier("world"), 1e-4);
+        assertEquals(3, simDist.get());
+
+        // Recover simDist 3 -> 4 after 46s
+        clock.addAndGet(46L * SEC);
+        feedWindow(scaler, "world", 100, 15L * MS, simDist, viewDist);
+        assertEquals(4, simDist.get());
+
+        // Next check 10s later is STILL healthy (on 45s recover cooldown) -> MUST clear lastAction=NONE!
+        clock.addAndGet(10L * SEC);
+        feedWindow(scaler, "world", 100, 15L * MS, simDist, viewDist);
+        assertEquals(4, simDist.get());
+
+        // Also recover tracking slightly (46s later): 0.65 -> 0.70, then one healthy check clears lastAction
+        clock.addAndGet(46L * SEC);
+        feedWindow(scaler, "world", 100, 15L * MS, simDist, viewDist);
+        assertEquals(0.70, scaler.getTrackingMultiplier("world"), 1e-4);
+        clock.addAndGet(5L * SEC);
+        feedWindow(scaler, "world", 100, 15L * MS, simDist, viewDist);
+
+        // Unrelated spike 11s later: must degrade Stage 1 (tracking 0.70 -> 0.65) cleanly, NOT snap simDist!
+        clock.addAndGet(11L * SEC);
+        feedWindow(scaler, "world", 100, 44L * MS, simDist, viewDist);
+        assertEquals(0.65, scaler.getTrackingMultiplier("world"), 1e-4);
+        assertEquals(4, simDist.get());
+    }
+
+    @Test
+    void clampsDistancesToMax32AndReconcileConfigClearsPendingRevert() {
+        final AtomicLong clock = new AtomicLong(1_000L * SEC);
+        final SoraAdaptiveScaler.Config extreme = new SoraAdaptiveScaler.Config(
+            true, 100,
+            38.0, 48.0, 28.0, 36.0,
+            10, 45, true, true,
+            false, 1.0, 0.10, 0.05,
+            true, 1, 99, 1, 1,
+            true, 0, 128, 1, 1
+        );
+        assertEquals(SoraAdaptiveScaler.MIN_CHUNK_DISTANCE, extreme.minSimDistance());
+        assertEquals(SoraAdaptiveScaler.MAX_CHUNK_DISTANCE, extreme.maxSimDistance());
+        assertEquals(SoraAdaptiveScaler.MIN_CHUNK_DISTANCE, extreme.minViewDistance());
+        assertEquals(SoraAdaptiveScaler.MAX_CHUNK_DISTANCE, extreme.maxViewDistance());
+
+        final SoraAdaptiveScaler.WorldBounds clampedBounds = new SoraAdaptiveScaler.WorldBounds(true, 1, 64, true, 1, 64);
+        assertEquals(32, clampedBounds.maxSimDistance());
+        assertEquals(32, clampedBounds.maxViewDistance());
+
+        // Degrade simDist from 8 -> 7, recover 7 -> 8, then reload narrower bounds [4, 6]
+        final SoraAdaptiveScaler.Config initial = new SoraAdaptiveScaler.Config(
+            true, 100,
+            38.0, 48.0, 28.0, 36.0,
+            10, 45, true, true,
+            false, 1.0, 0.10, 0.05,
+            true, 4, 8, 1, 1,
+            false, 6, 7, 1, 1
+        );
+        final SoraAdaptiveScaler scaler = new SoraAdaptiveScaler(initial, clock::get);
+        final AtomicInteger simDist = new AtomicInteger(8);
+        final AtomicInteger viewDist = new AtomicInteger(7);
+
+        feedWindow(scaler, "world", 100, 45L * MS, simDist, viewDist);
+        assertEquals(7, simDist.get());
+        clock.addAndGet(50L * SEC);
+        feedWindow(scaler, "world", 100, 15L * MS, simDist, viewDist);
+        assertEquals(8, simDist.get());
+
+        // Reload config with maxSim=6 and degradeCooldown=60s -> must clamp current & previous to 6 and clear lastAction
+        final SoraAdaptiveScaler.Config narrowed = new SoraAdaptiveScaler.Config(
+            true, 100,
+            38.0, 48.0, 28.0, 36.0,
+            60, 45, true, true,
+            false, 1.0, 0.10, 0.05,
+            true, 4, 6, 1, 1,
+            false, 6, 7, 1, 1
+        );
+        scaler.updateConfig(narrowed);
+        assertEquals(6, scaler.getSnapshot("world").simulationDistance());
+
+        // Spike 2s later (52s < 60s degradeCooldown): because reconcileConfig cleared lastAction,
+        // it must NOT snap back or bypass degradeCooldown -> simulationDistance remains clamped at 6!
+        clock.addAndGet(2L * SEC);
+        feedWindow(scaler, "world", 100, 45L * MS, simDist, viewDist);
+        assertEquals(6, scaler.getSnapshot("world").simulationDistance());
+    }
+
+    @Test
+    void globalTickModeSharesSingleWindowAndRemoveWorldEvictsState() {
+        final AtomicLong clock = new AtomicLong(1_000L * SEC);
+        final SoraAdaptiveScaler.Config globalCfg = new SoraAdaptiveScaler.Config(
+            true, 100,
+            38.0, 48.0, 28.0, 36.0,
+            10, 45, true, false, // usePerWorldMspt = false
+            true, 0.65, 0.10, 0.05,
+            true, 3, 4, 1, 1,
+            false, 6, 7, 1, 1
+        );
+        final SoraAdaptiveScaler scaler = new SoraAdaptiveScaler(globalCfg, clock::get);
+        for (int i = 0; i < 100; i++) {
+            scaler.recordGlobalTick(45L * MS, null, null);
+        }
+        // Both worlds read the single __global__ scaled multiplier
+        assertEquals(0.90, scaler.getTrackingMultiplier("world"), 1e-4);
+        assertEquals(0.90, scaler.getTrackingMultiplier("world_nether"), 1e-4);
+        assertEquals(1, scaler.getAllSnapshots().size());
+
+        // Verify per-world removeWorld cleans cached state completely
+        final SoraAdaptiveScaler perWorld = new SoraAdaptiveScaler(SoraAdaptiveScaler.Config.defaults(), clock::get);
+        final AtomicInteger noop = new AtomicInteger();
+        feedWindow(perWorld, "temp_arena", 100, 45L * MS, noop, noop);
+        assertTrue(perWorld.getAllSnapshots().containsKey("temp_arena"));
+        perWorld.removeWorld("temp_arena");
+        assertFalse(perWorld.getAllSnapshots().containsKey("temp_arena"));
+        assertEquals(1.0, perWorld.getTrackingMultiplier("temp_arena"), 1e-4);
+    }
 }

@@ -265,14 +265,14 @@ public final class SoraRuntimeConfig {
         double trackScaleStepUp = Math.max(0.01, SoraConfigBootstrap.getDouble("adaptive-scaler.tracking-scale.step-up", 0.05));
 
         boolean simDistEnabled = SoraConfigBootstrap.getBool("adaptive-scaler.simulation-distance.enabled", true);
-        int simDistMin = Math.max(2, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.min", 3));
-        int simDistMax = Math.max(simDistMin, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.max", 4));
+        int simDistMin = Math.max(2, Math.min(32, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.min", 3)));
+        int simDistMax = Math.max(simDistMin, Math.min(32, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.max", 4)));
         int simDistStepDown = Math.max(1, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.step-down", 1));
         int simDistStepUp = Math.max(1, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.step-up", 1));
 
         boolean viewDistEnabled = SoraConfigBootstrap.getBool("adaptive-scaler.view-distance.enabled", false);
-        int viewDistMin = Math.max(2, SoraConfigBootstrap.getInt("adaptive-scaler.view-distance.min", 6));
-        int viewDistMax = Math.max(viewDistMin, SoraConfigBootstrap.getInt("adaptive-scaler.view-distance.max", 7));
+        int viewDistMin = Math.max(2, Math.min(32, SoraConfigBootstrap.getInt("adaptive-scaler.view-distance.min", 6)));
+        int viewDistMax = Math.max(viewDistMin, Math.min(32, SoraConfigBootstrap.getInt("adaptive-scaler.view-distance.max", 7)));
 
         return new Snapshot(
             mode, bedrockPrefix,

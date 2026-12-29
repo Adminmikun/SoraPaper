@@ -1,6 +1,6 @@
 --- a/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
 +++ b/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
-@@ -79,8 +_,97 @@
+@@ -79,8 +_,108 @@
          return new CraftBlock(level, position);
      }
  
@@ -41,23 +41,34 @@
 +
 +        java.util.concurrent.CompletableFuture<Object> future = new java.util.concurrent.CompletableFuture<>();
 +
-+        // Shutdown handling for async reads - start
++        // Shutdown handling for async reads - start (TOCTOU-safe re-check after offer + bounded wait)
 +        if (level.isShuttingDown()) {
 +            future.completeExceptionally(new IllegalStateException("World " + level.getWorld().getName() + " is shutting down. Cannot queue new buffered read: " + type));
 +        } else {
 +            org.dreeam.leaf.async.world.WorldReadRequest request = new org.dreeam.leaf.async.world.WorldReadRequest(type, params, future);
 +            level.asyncReadRequestQueue.offer(request); // Assumes queue exists on ServerLevel
++            if (level.isShuttingDown()) {
++                level.asyncReadRequestQueue.remove(request);
++                future.completeExceptionally(new IllegalStateException("World " + level.getWorld().getName() + " entered shutdown while queuing buffered read: " + type));
++            }
 +        }
 +        // Shutdown handling for async reads - end
 +
 +        try {
-+            Object result = future.join(); // Block until tick thread completes it
++            final long bufferedTimeoutMs = Math.min(5000L, dev.soramc.sorapaper.config.SoraRuntimeConfig.get().pwtTimeoutMs());
++            Object result = future.get(bufferedTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS); // Bounded wait prevents permanent hang on unload
 +            if (result == null) {
 +                org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.WARNING, "PWT: Buffered async read returned null for " + methodName + " - returning default.");
 +                return defaultValue;
 +            }
 +            return (T) result;
-+        } catch (java.util.concurrent.CompletionException e) {
++        } catch (java.util.concurrent.TimeoutException e) {
++            org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.WARNING, "PWT: Buffered async read timed out for " + methodName + " in world " + level.getWorld().getName() + " - returning default.");
++            return defaultValue;
++        } catch (InterruptedException e) {
++            Thread.currentThread().interrupt();
++            return defaultValue;
++        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CompletionException e) {
 +            // Shutdown handling for async reads - start
 +            if (e.getCause() instanceof IllegalStateException && e.getCause().getMessage() != null && e.getCause().getMessage().contains("shutting down")) {
 +                org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.WARNING, "PWT: Async block read for " + methodName + " cancelled due to world shutdown: " + e.getCause().getMessage());
@@ -418,7 +429,7 @@
 +                org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.WARNING, "PWT: Attempted breakNaturally on non-ServerLevel - safety not guaranteed.");
 +            }
 +            // Delegates to overload
-+            return this.breakNaturally(null, true, true); // Default to dropping XP and triggering effects
++            return this.breakNaturally(null, false, false); // SoraPaper - match Paper default triggerEffect=false, dropExperience=false
 +        } else {
 +            return this.breakNaturally(null);
 +        }
@@ -428,7 +439,7 @@
      @Override
      public boolean breakNaturally(ItemStack item) {
 -        return this.breakNaturally(item, false);
-+        return dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING ? this.breakNaturally(item, true, true) : this.breakNaturally(item, false); // Leaf - SparklyPaper - parallel world ticking - Delegates to full overload
++        return dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING ? this.breakNaturally(item, false, false) : this.breakNaturally(item, false); // Leaf / SoraPaper - match Paper defaults
      }
  
      @Override
@@ -809,6 +820,7 @@
 +                    if (neighborState.hasProperty(RedStoneWireBlock.POWER)) {
 +                        return neighborState.getValue(RedStoneWireBlock.POWER) > Redstone.SIGNAL_MIN;
 +                    }
++                    return false; // SoraPaper - fixes PWT non-Level warning spam on unpowered blocks
 +                }
 +                org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.WARNING, "PWT: isBlockFaceIndirectlyPowered called on non-Level - returning false");
 +                return false;
@@ -1239,8 +1251,7 @@
 +                // Uses safe getBlockState()
 +                VoxelShape shape = this.getBlockState().getShape(this.level, this.position);
 +                if (shape.isEmpty()) {
-+                    // Return a zero-sized box at the block's corner if shape is empty
-+                    return new BoundingBox(getX(), getY(), getZ(), getX(), getY(), getZ());
++                    return new BoundingBox(); // SoraPaper - match Paper empty BoundingBox semantics
 +                }
 +                // Get AABB relative to 0,0,0 and offset by block position
 +                AABB aabb = shape.bounds();

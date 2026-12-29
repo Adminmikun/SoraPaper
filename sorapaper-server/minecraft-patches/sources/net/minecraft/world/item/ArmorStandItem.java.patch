@@ -1,10 +1,10 @@
 --- a/net/minecraft/world/item/ArmorStandItem.java
 +++ b/net/minecraft/world/item/ArmorStandItem.java
-@@ -52,6 +_,22 @@
-                     if (context.getPlayer() != null) context.getPlayer().containerMenu.sendAllDataToRemote(); // Paper - Fix inventory desync
-                     return InteractionResult.FAIL;
-                 }
-+                // SoraPaper start - Runtime per-chunk draw-call cap (ArmorStand)
+@@ -47,6 +_,22 @@
+ 
+                 float yRot = Mth.floor((Mth.wrapDegrees(context.getRotation() - 180.0F) + 22.5F) / 45.0F) * 45.0F;
+                 entity.snapTo(entity.getX(), entity.getY(), entity.getZ(), yRot, 0.0F);
++                // SoraPaper start - Runtime per-chunk draw-call cap (ArmorStand) before event firing
 +                final boolean hasBypass = context.getPlayer() != null
 +                    && context.getPlayer().getBukkitEntity().hasPermission(dev.soramc.sorapaper.perf.ChunkDrawCallCaps.BYPASS_PERMISSION);
 +                if (!dev.soramc.sorapaper.perf.ChunkDrawCallCaps.canPlaceOrSpawnEntity(
@@ -20,6 +20,6 @@
 +                    return InteractionResult.FAIL;
 +                }
 +                // SoraPaper end - Runtime per-chunk draw-call cap
-                 // CraftBukkit end
-                 serverLevel.addFreshEntityWithPassengers(entity);
-                 level.playSound(null, entity.getX(), entity.getY(), entity.getZ(), SoundEvents.ARMOR_STAND_PLACE, SoundSource.BLOCKS, 0.75F, 0.8F);
+                 // CraftBukkit start
+                 if (org.bukkit.craftbukkit.event.CraftEventFactory.callEntityPlaceEvent(context, entity).isCancelled()) {
+                     if (context.getPlayer() != null) context.getPlayer().containerMenu.sendAllDataToRemote(); // Paper - Fix inventory desync

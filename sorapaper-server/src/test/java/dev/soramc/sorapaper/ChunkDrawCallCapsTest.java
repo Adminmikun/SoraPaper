@@ -46,4 +46,19 @@ class ChunkDrawCallCapsTest {
         assertTrue(ChunkDrawCallCaps.shouldBlock(CapType.CHEST, 128, false, false, limits));
         assertFalse(ChunkDrawCallCaps.shouldBlock(CapType.CHEST, 128, true, false, limits));
     }
+
+    @Test
+    void zeroCapBlocksEvenOnEmptyChunkWhileRespectingBypassAndForeignPdc() {
+        final Limits zeroLimits = new Limits(0, 0, 0, 0, 0, 0, true);
+
+        assertTrue(ChunkDrawCallCaps.shouldBlock(CapType.ITEM_FRAME, 0, false, false, zeroLimits));
+        assertTrue(ChunkDrawCallCaps.shouldBlock(CapType.ARMOR_STAND, 0, false, false, zeroLimits));
+        assertTrue(ChunkDrawCallCaps.shouldBlock(CapType.FALLING_BLOCK, 0, false, false, zeroLimits));
+        assertTrue(ChunkDrawCallCaps.shouldBlock(CapType.CHEST, 0, false, false, zeroLimits));
+        assertTrue(zeroLimits.hasAnyBlockEntityCap());
+
+        // Bypass permission and foreign PDC exemption still apply cleanly
+        assertFalse(ChunkDrawCallCaps.shouldBlock(CapType.ITEM_FRAME, 0, true, false, zeroLimits));
+        assertFalse(ChunkDrawCallCaps.shouldBlock(CapType.ARMOR_STAND, 0, false, true, zeroLimits));
+    }
 }

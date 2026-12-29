@@ -187,7 +187,7 @@ public final class ParticleThrottleBucket {
      * @param config          active particle throttle configuration
      * @return {@link #DECISION_DROP} ({@code -1}) to drop, or the allowed packet count ({@code >= 0})
      */
-    public int evaluate(
+    public synchronized int evaluate(
         final long currentTick,
         final double distanceSquared,
         final int requestedCount,
@@ -237,6 +237,9 @@ public final class ParticleThrottleBucket {
             }
             final int scaled = Math.max(1, (int) Math.round(requestedCount * factor));
             final int allowed = Math.min(scaled, this.remainingBudget);
+            if (allowed <= 0) {
+                return DECISION_DROP;
+            }
             this.remainingBudget -= allowed;
             return allowed;
         }
@@ -247,6 +250,9 @@ public final class ParticleThrottleBucket {
             return 0;
         }
         final int allowed = Math.min(requestedCount, this.remainingBudget);
+        if (allowed <= 0) {
+            return DECISION_DROP;
+        }
         this.remainingBudget -= allowed;
         return allowed;
     }
@@ -254,14 +260,14 @@ public final class ParticleThrottleBucket {
     /**
      * Returns the remaining particle budget for the active tick (useful for telemetry/testing).
      */
-    public int getRemainingBudget() {
+    public synchronized int getRemainingBudget() {
         return this.remainingBudget;
     }
 
     /**
      * Resets per-tick state (e.g. on player respawn or world change).
      */
-    public void reset() {
+    public synchronized void reset() {
         this.lastTick = Long.MIN_VALUE;
         this.remainingBudget = 0;
     }

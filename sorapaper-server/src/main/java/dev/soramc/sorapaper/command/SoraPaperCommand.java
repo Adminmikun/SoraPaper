@@ -233,7 +233,12 @@ public final class SoraPaperCommand {
             if (view != null) {
                 anyWorldData = true;
                 String name = level.dimension().identifier().toString();
-                sender.sendMessage(formatTickRow(name, view.tickTimes5s(), view.tickTimes10s(), view.tickTimes1m(), now, nsPerTick));
+                sender.sendMessage(formatTickReports(
+                    name,
+                    level.sorapaper$generateTickReport5s(now, nsPerTick),
+                    level.sorapaper$generateTickReport10s(now, nsPerTick),
+                    level.sorapaper$generateTickReport1m(now, nsPerTick)
+                ));
             }
         }
         if (!anyWorldData) {
@@ -250,9 +255,23 @@ public final class SoraPaperCommand {
         final long now,
         final long nsPerTick
     ) {
-        List<Component> c5 = eval(t5s, now, nsPerTick);
-        List<Component> c10 = eval(t10s, now, nsPerTick);
-        List<Component> c60 = eval(t1m, now, nsPerTick);
+        return formatTickReports(
+            label,
+            t5s.generateTickReport(null, now, nsPerTick),
+            t10s.generateTickReport(null, now, nsPerTick),
+            t1m.generateTickReport(null, now, nsPerTick)
+        );
+    }
+
+    private static Component formatTickReports(
+        final String label,
+        final TickData.@Nullable TickReportData r5s,
+        final TickData.@Nullable TickReportData r10s,
+        final TickData.@Nullable TickReportData r1m
+    ) {
+        List<Component> c5 = evalReport(r5s);
+        List<Component> c10 = evalReport(r10s);
+        List<Component> c60 = evalReport(r1m);
 
         return text("  ◴ ", GOLD)
             .append(text(label + ": ", YELLOW))
@@ -263,8 +282,7 @@ public final class SoraPaperCommand {
             .append(c60.get(0)).append(SLASH).append(c60.get(1)).append(SLASH).append(c60.get(2));
     }
 
-    private static List<Component> eval(final TickData tickData, final long now, final long nsPerTick) {
-        TickData.TickReportData report = tickData.generateTickReport(null, now, nsPerTick);
+    private static List<Component> evalReport(final TickData.@Nullable TickReportData report) {
         double avg = report == null ? 0.0 : report.timePerTickData().segmentAll().average() * 1.0E-6D;
         double min = report == null ? 0.0 : report.timePerTickData().segmentAll().least() * 1.0E-6D;
         double max = report == null ? 0.0 : report.timePerTickData().segmentAll().greatest() * 1.0E-6D;

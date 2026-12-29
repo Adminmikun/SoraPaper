@@ -12,6 +12,7 @@ import dev.soramc.sorapaper.command.SoraPaperCommand;
 import dev.soramc.sorapaper.config.SoraRuntimeConfig;
 import dev.soramc.sorapaper.config.SoraWorldConfig;
 import dev.soramc.sorapaper.network.BedrockDetector;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 
 import java.util.LinkedHashMap;
@@ -49,6 +50,13 @@ public final class SoraAdaptiveScalerManager {
     }
 
     /**
+     * Evicts per-world scaler state when a world is unloaded to prevent memory leaks.
+     */
+    public static void removeWorld(final String worldName) {
+        scaler.removeWorld(worldName);
+    }
+
+    /**
      * Registers live telemetry providers on {@link SoraPaperCommand} during server initialization.
      */
     public static void registerCommandProviders() {
@@ -78,12 +86,14 @@ public final class SoraAdaptiveScalerManager {
     }
 
     /**
-     * Feeds a completed world tick into {@link SoraAdaptiveScaler}, applying Stage 2
-     * simulation-distance and Stage 3 view-distance adjustments via Moonrise's player chunk loader.
+     * Feeds a completed per-world tick into {@link SoraAdaptiveScaler} when
+     * {@code use-per-world-mspt: true}. When {@code use-per-world-mspt: false}, this is a no-op
+     * because {@link #recordGlobalTick(MinecraftServer, long)} feeds the global server tick once
+     * per tick.
      */
     public static void recordWorldTick(final ServerLevel level, final long tickDurationNanos) {
         final SoraRuntimeConfig.Snapshot global = SoraRuntimeConfig.get();
-        if (!global.adaptiveScalerEnabled()) {
+        if (!global.adaptiveScalerEnabled() || !global.adaptiveScalerUsePerWorldMspt()) {
             return;
         }
         final String worldName = level.getWorld().getName();
@@ -91,20 +101,79 @@ public final class SoraAdaptiveScalerManager {
         if (!worldCfg.adaptiveScalerEnabled()) {
             return;
         }
+        final SoraAdaptiveScaler.WorldBounds bounds = buildWorldBounds(worldCfg);
         scaler.recordTick(
             worldName,
             tickDurationNanos,
+            bounds,
+            newSimDist -> applySimulationDistance(level, bounds, newSimDist),
+            newViewDist -> applyViewDistance(level, bounds, newViewDist)
+        );
+    }
+
+    /**
+     * Feeds a single global server tick into {@link SoraAdaptiveScaler} when
+     * {@code use-per-world-mspt: false}, applying Stage 2 and Stage 3 adjustments uniformly across
+     * all loaded eligible worlds.
+     */
+    public static void recordGlobalTick(final MinecraftServer server, final long tickDurationNanos) {
+        final SoraRuntimeConfig.Snapshot global = SoraRuntimeConfig.get();
+        if (!global.adaptiveScalerEnabled() || global.adaptiveScalerUsePerWorldMspt()) {
+            return;
+        }
+        scaler.recordGlobalTick(
+            tickDurationNanos,
             newSimDist -> {
-                final int clamped = Math.max(worldCfg.adaptiveSimDistMin(), Math.min(worldCfg.adaptiveSimDistMax(), newSimDist));
-                level.moonrise$getPlayerChunkLoader().setTickDistance(clamped);
+                for (final ServerLevel level : server.getAllLevels()) {
+                    final SoraWorldConfig.WorldSnapshot worldCfg = SoraWorldConfig.forWorld(level.getWorld().getName()).get();
+                    if (worldCfg.adaptiveScalerEnabled()) {
+                        applySimulationDistance(level, buildWorldBounds(worldCfg), newSimDist);
+                    }
+                }
             },
             newViewDist -> {
-                if (worldCfg.adaptiveViewDistEnabled() && worldCfg.adaptiveViewDistMin() < worldCfg.adaptiveViewDistMax()) {
-                    final int clamped = Math.max(worldCfg.adaptiveViewDistMin(), Math.min(worldCfg.adaptiveViewDistMax(), newViewDist));
-                    level.moonrise$getPlayerChunkLoader().setLoadDistance(clamped + 1);
-                    level.moonrise$getPlayerChunkLoader().setSendDistance(clamped);
+                for (final ServerLevel level : server.getAllLevels()) {
+                    final SoraWorldConfig.WorldSnapshot worldCfg = SoraWorldConfig.forWorld(level.getWorld().getName()).get();
+                    if (worldCfg.adaptiveScalerEnabled()) {
+                        applyViewDistance(level, buildWorldBounds(worldCfg), newViewDist);
+                    }
                 }
             }
+        );
+    }
+
+    private static void applySimulationDistance(
+        final ServerLevel level,
+        final SoraAdaptiveScaler.WorldBounds bounds,
+        final int targetSimDist
+    ) {
+        final int clamped = Math.max(bounds.minSimDistance(), Math.min(bounds.maxSimDistance(), targetSimDist));
+        level.moonrise$getPlayerChunkLoader().setTickDistance(clamped);
+    }
+
+    private static void applyViewDistance(
+        final ServerLevel level,
+        final SoraAdaptiveScaler.WorldBounds bounds,
+        final int targetViewDist
+    ) {
+        if (!bounds.viewDistanceEnabled() || bounds.minViewDistance() >= bounds.maxViewDistance()) {
+            return;
+        }
+        final int clamped = Math.max(bounds.minViewDistance(), Math.min(bounds.maxViewDistance(), targetViewDist));
+        final int loadDist = Math.min(SoraAdaptiveScaler.MAX_CHUNK_DISTANCE, clamped + 1);
+        level.moonrise$getPlayerChunkLoader().setLoadDistance(loadDist);
+        level.moonrise$getPlayerChunkLoader().setSendDistance(clamped);
+        level.getChunkSource().chunkMap.setServerViewDistance(clamped);
+    }
+
+    private static SoraAdaptiveScaler.WorldBounds buildWorldBounds(final SoraWorldConfig.WorldSnapshot w) {
+        return new SoraAdaptiveScaler.WorldBounds(
+            w.adaptiveScalerEnabled(),
+            w.adaptiveSimDistMin(),
+            w.adaptiveSimDistMax(),
+            w.adaptiveViewDistEnabled(),
+            w.adaptiveViewDistMin(),
+            w.adaptiveViewDistMax()
         );
     }
 

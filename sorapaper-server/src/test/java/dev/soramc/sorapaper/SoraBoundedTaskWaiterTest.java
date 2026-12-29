@@ -132,4 +132,33 @@ class SoraBoundedTaskWaiterTest {
             Thread.interrupted();
         }
     }
+
+    @Test
+    void catchesCancellationExceptionInSingleAllAndArrayOverloads() {
+        final CompletableFuture<String> cancelled = new CompletableFuture<>();
+        cancelled.cancel(false);
+
+        final SingleOutcome<String> single = SoraBoundedTaskWaiter.awaitFuture(cancelled, 200L, "cancel-single", null);
+        assertFalse(single.completed());
+        assertFalse(single.timedOut());
+        assertInstanceOf(java.util.concurrent.CancellationException.class, single.failure());
+
+        final BatchOutcome all = SoraBoundedTaskWaiter.awaitAll(
+            List.of(CompletableFuture.completedFuture("ok"), cancelled),
+            200L,
+            "cancel-all",
+            null
+        );
+        assertFalse(all.timedOut());
+        assertFalse(all.allCompletedCleanly());
+        assertEquals(2, all.completedCount());
+        assertInstanceOf(java.util.concurrent.CancellationException.class, all.firstFailure());
+
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        final Future<String>[] array = new Future[]{cancelled, CompletableFuture.completedFuture("ok")};
+        final BatchOutcome arr = SoraBoundedTaskWaiter.awaitArray(array, 200L, "cancel-array", null);
+        assertFalse(arr.timedOut());
+        assertEquals(2, arr.completedCount());
+        assertInstanceOf(java.util.concurrent.CancellationException.class, arr.firstFailure());
+    }
 }

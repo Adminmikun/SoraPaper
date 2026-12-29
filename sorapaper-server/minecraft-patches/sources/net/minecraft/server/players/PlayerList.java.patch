@@ -8,18 +8,21 @@
          player.isRealPlayer = true; // Paper
          player.loginTime = System.currentTimeMillis(); // Paper - Replace OfflinePlayer#getLastPlayed
          NameAndId gameProfile = player.nameAndId();
-@@ -594,6 +_,14 @@
+@@ -594,6 +_,17 @@
  
      // Paper start - respawn event
      public ServerPlayer respawn(final ServerPlayer serverPlayer, final boolean keepAllPlayerData, final Entity.RemovalReason removalReason, final org.bukkit.event.player.PlayerRespawnEvent.RespawnReason respawnReason) {
-+        // Leaf start - SparklyPaper - parallel world ticking
++        // Leaf / SoraPaper start - SparklyPaper - parallel world ticking (prevent AB-BA deadlock during parallel world tick)
 +        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING && !this.server.isSameThread()) {
-+            // Respawning is a complex operation that modifies global player lists and can interact with multiple
-+            // worlds. It must be executed on the main server thread to ensure thread safety. We block the
-+            // calling (world) thread to wait for the result, preserving the synchronous API contract of this method.
++            if (Thread.currentThread() instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread || this.server.isIteratingOverLevels) {
++                throw new IllegalStateException(
++                    "PWT: Synchronous PlayerList#respawn called from " + Thread.currentThread().getName()
++                        + " while server is iterating levels; refusing blocking join() to prevent AB-BA deadlock. Schedule respawn on main thread instead."
++                );
++            }
 +            return this.server.submit(() -> this.respawn(serverPlayer, keepAllPlayerData, removalReason, respawnReason)).join();
 +        }
-+        // Leaf end - SparklyPaper - parallel world ticking
++        // Leaf / SoraPaper end - SparklyPaper - parallel world ticking
          ServerPlayer.RespawnResult result = serverPlayer.findRespawnPositionAndUseSpawnBlock0(!keepAllPlayerData, TeleportTransition.DO_NOTHING, respawnReason);
          if (result == null) { // disconnected player during the respawn event
              return serverPlayer;

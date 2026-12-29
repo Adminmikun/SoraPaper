@@ -1,17 +1,19 @@
 --- a/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java
 +++ b/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java
-@@ -76,6 +_,26 @@
+@@ -76,11 +_,36 @@
                  )
              )
          );
-+        // SoraPaper start - Per-world MSPT display (clean-room GPL-3.0-only)
++        // SoraPaper start - Per-world MSPT display (clean-room GPL-3.0-only, synchronized against PWT writers)
++        final long now = System.nanoTime();
++        final long nsPerTick = server.tickRateManager().nanosecondsPerTick();
 +        sender.sendMessage(text().content("Per-world tick times ").color(GOLD)
 +            .append(text("(avg/min/max, 5s, 10s, 1m):", GRAY)));
 +        for (final net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
 +            final List<Component> worldTimes = new ArrayList<>(9);
-+            worldTimes.addAll(eval(level.sorapaper$tickTimes5s));
-+            worldTimes.addAll(eval(level.sorapaper$tickTimes10s));
-+            worldTimes.addAll(eval(level.sorapaper$tickTimes1m));
++            worldTimes.addAll(evalReport(level.sorapaper$generateTickReport5s(now, nsPerTick)));
++            worldTimes.addAll(evalReport(level.sorapaper$generateTickReport10s(now, nsPerTick)));
++            worldTimes.addAll(evalReport(level.sorapaper$generateTickReport1m(now, nsPerTick)));
 +            sender.sendMessage(text("  ◴ ", GOLD)
 +                .append(text(level.getWorld().getName() + ": ", YELLOW))
 +                .append(text().color(GRAY)
@@ -27,3 +29,12 @@
          return Command.SINGLE_SUCCESS;
      }
  
+     private static List<Component> eval(TickData tickData) {
+-        TickData.TickReportData reportData = tickData.generateTickReport(null, System.nanoTime(), MinecraftServer.getServer().tickRateManager().nanosecondsPerTick());
++        return evalReport(tickData.generateTickReport(null, System.nanoTime(), MinecraftServer.getServer().tickRateManager().nanosecondsPerTick()));
++    }
++
++    private static List<Component> evalReport(TickData.@org.jspecify.annotations.Nullable TickReportData reportData) {
+         double avgD = reportData == null ? 0.0 : reportData.timePerTickData().segmentAll().average() * 1.0E-6D;
+         double minD = reportData == null ? 0.0 : reportData.timePerTickData().segmentAll().least() * 1.0E-6D;
+         double maxD = reportData == null ? 0.0 : reportData.timePerTickData().segmentAll().greatest() * 1.0E-6D;

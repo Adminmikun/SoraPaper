@@ -11,6 +11,7 @@ package dev.soramc.sorapaper.async;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collection;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -99,6 +100,8 @@ public final class SoraBoundedTaskWaiter {
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             return new SingleOutcome<>(false, false, true, null, e, elapsedMs(startNs));
+        } catch (final CancellationException e) {
+            return new SingleOutcome<>(false, false, false, null, e, elapsedMs(startNs));
         } catch (final ExecutionException e) {
             final Throwable cause = e.getCause() != null ? e.getCause() : e;
             return new SingleOutcome<>(false, false, false, null, cause, elapsedMs(startNs));
@@ -149,6 +152,11 @@ public final class SoraBoundedTaskWaiter {
                             firstFailure = e;
                         }
                         break;
+                    } catch (final CancellationException e) {
+                        completed++;
+                        if (firstFailure == null) {
+                            firstFailure = e;
+                        }
                     } catch (final ExecutionException e) {
                         completed++;
                         if (firstFailure == null) {
@@ -174,6 +182,11 @@ public final class SoraBoundedTaskWaiter {
                     firstFailure = e;
                 }
                 break;
+            } catch (final CancellationException e) {
+                completed++;
+                if (firstFailure == null) {
+                    firstFailure = e;
+                }
             } catch (final ExecutionException e) {
                 completed++;
                 if (firstFailure == null) {
@@ -234,6 +247,11 @@ public final class SoraBoundedTaskWaiter {
                             firstFailure = e;
                         }
                         break;
+                    } catch (final CancellationException e) {
+                        completed++;
+                        if (firstFailure == null) {
+                            firstFailure = e;
+                        }
                     } catch (final ExecutionException e) {
                         completed++;
                         if (firstFailure == null) {
@@ -259,6 +277,11 @@ public final class SoraBoundedTaskWaiter {
                     firstFailure = e;
                 }
                 break;
+            } catch (final CancellationException e) {
+                completed++;
+                if (firstFailure == null) {
+                    firstFailure = e;
+                }
             } catch (final ExecutionException e) {
                 completed++;
                 if (firstFailure == null) {
