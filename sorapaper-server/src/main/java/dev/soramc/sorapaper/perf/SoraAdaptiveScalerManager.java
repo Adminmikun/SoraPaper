@@ -97,10 +97,10 @@ public final class SoraAdaptiveScalerManager {
             }
             return views;
         });
-        SoraPaperCommand.setWorldTickDataProvider(level -> new SoraPaperCommand.WorldTickDataView(
-            level.sorapaper$tickTimes5s,
-            level.sorapaper$tickTimes10s,
-            level.sorapaper$tickTimes1m
+        SoraPaperCommand.setWorldTickDataProvider((level, now, nsPerTick) -> new SoraPaperCommand.WorldTickDataView(
+            level.sorapaper$generateTickReport5s(now, nsPerTick),
+            level.sorapaper$generateTickReport10s(now, nsPerTick),
+            level.sorapaper$generateTickReport1m(now, nsPerTick)
         ));
     }
 

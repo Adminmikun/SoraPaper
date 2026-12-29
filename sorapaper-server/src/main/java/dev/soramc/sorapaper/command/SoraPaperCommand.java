@@ -20,7 +20,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static net.kyori.adventure.text.Component.text;
@@ -58,17 +57,22 @@ public final class SoraPaperCommand {
     }
 
     /**
-     * Decoupled per-world TickData view (registered once PWT/per-world MSPT tracking is wired).
+     * Decoupled per-world synchronized TickReportData snapshot view.
      */
     public record WorldTickDataView(
-        TickData tickTimes5s,
-        TickData tickTimes10s,
-        TickData tickTimes1m
+        TickData.@Nullable TickReportData report5s,
+        TickData.@Nullable TickReportData report10s,
+        TickData.@Nullable TickReportData report1m
     ) {
     }
 
+    @FunctionalInterface
+    public interface WorldTickDataProvider {
+        @Nullable WorldTickDataView generate(ServerLevel level, long now, long nsPerTick);
+    }
+
     private static volatile Supplier<Map<String, AdaptiveScalerView>> adaptiveScalerProvider = Map::of;
-    private static volatile Function<ServerLevel, @Nullable WorldTickDataView> worldTickDataProvider = level -> null;
+    private static volatile WorldTickDataProvider worldTickDataProvider = (level, now, nsPerTick) -> null;
 
     private SoraPaperCommand() {
     }
@@ -77,8 +81,8 @@ public final class SoraPaperCommand {
         adaptiveScalerProvider = provider != null ? provider : Map::of;
     }
 
-    public static void setWorldTickDataProvider(final Function<ServerLevel, @Nullable WorldTickDataView> provider) {
-        worldTickDataProvider = provider != null ? provider : level -> null;
+    public static void setWorldTickDataProvider(final @Nullable WorldTickDataProvider provider) {
+        worldTickDataProvider = provider != null ? provider : (level, now, nsPerTick) -> null;
     }
 
     private static boolean hasAnySubPermission(final CommandSender sender) {
@@ -86,6 +90,11 @@ public final class SoraPaperCommand {
             || sender.hasPermission(PERMISSION_STATUS)
             || sender.hasPermission(PERMISSION_RELOAD)
             || sender.hasPermission(PERMISSION_MSPT);
+    }
+
+    private static String safeConfigFileName() {
+        final java.nio.file.Path fileName = SoraConfigBootstrap.getConfigPath().getFileName();
+        return fileName != null ? fileName.toString() : "sorapaper.yml";
     }
 
     public static LiteralCommandNode<CommandSourceStack> create() {
@@ -114,19 +123,20 @@ public final class SoraPaperCommand {
 
     private int executeReload(final CommandContext<CommandSourceStack> context) {
         CommandSender sender = context.getSource().getSender();
+        final String configName = safeConfigFileName();
         boolean reloaded = SoraConfigBootstrap.reload();
         if (!reloaded) {
             sender.sendMessage(text("[SoraPaper] ", AQUA)
                 .append(text("Reload FAILED (invalid YAML or I/O error in ", RED))
-                .append(text(SoraConfigBootstrap.getConfigPath().toString(), WHITE))
-                .append(text("). Previous live configuration was preserved; check server log.", RED)));
+                .append(text(configName, WHITE))
+                .append(text("). Previous live configuration was preserved; check server console log.", RED)));
             return 0;
         }
         SoraRuntimeConfig.Snapshot rt = SoraRuntimeConfig.get();
 
         sender.sendMessage(text("[SoraPaper] ", AQUA)
             .append(text("Reloaded runtime configuration from ", GREEN))
-            .append(text(SoraConfigBootstrap.getConfigPath().toString(), WHITE)));
+            .append(text(configName, WHITE)));
         sender.sendMessage(text("  Mode: ", GRAY)
             .append(text(rt.deploymentMode().name().toLowerCase(java.util.Locale.ROOT), YELLOW))
             .append(text(" | DAB max-freq: ", GRAY)).append(text(rt.dabMaxTickFreq(), WHITE))
@@ -230,15 +240,15 @@ public final class SoraPaperCommand {
 
         boolean anyWorldData = false;
         for (ServerLevel level : server.getAllLevels()) {
-            WorldTickDataView view = worldTickDataProvider.apply(level);
+            WorldTickDataView view = worldTickDataProvider.generate(level, now, nsPerTick);
             if (view != null) {
                 anyWorldData = true;
                 String name = level.dimension().identifier().toString();
                 sender.sendMessage(formatTickReports(
                     name,
-                    level.sorapaper$generateTickReport5s(now, nsPerTick),
-                    level.sorapaper$generateTickReport10s(now, nsPerTick),
-                    level.sorapaper$generateTickReport1m(now, nsPerTick)
+                    view.report5s(),
+                    view.report10s(),
+                    view.report1m()
                 ));
             }
         }

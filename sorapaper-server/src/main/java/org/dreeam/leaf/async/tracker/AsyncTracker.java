@@ -110,6 +110,24 @@ public final class AsyncTracker {
             );
             return;
         }
+        // SoraPaper: verify previous this.fut batch has finished draining before overwriting it.
+        final Future<TrackerCtx>[] previous = this.fut;
+        if (previous != null) {
+            for (final Future<TrackerCtx> f : previous) {
+                if (f != null && !f.isDone()) {
+                    MinecraftServer.LOGGER.warn(
+                        "[SoraPaper] Skipping async tracker launch for {} because previous batch is still running and undrained.",
+                        world.dimension().identifier()
+                    );
+                    return;
+                }
+            }
+            MinecraftServer.LOGGER.warn(
+                "[SoraPaper] Draining completed but undrained async tracker batch for {} before launching next tick.",
+                world.dimension().identifier()
+            );
+            this.onTickEnd();
+        }
         Entity[] raw = trackerEntities.getRawDataUnchecked();
         java.util.Objects.checkFromIndexSize(0, len, raw.length);
 

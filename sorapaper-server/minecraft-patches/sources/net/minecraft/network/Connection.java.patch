@@ -4,7 +4,7 @@
      public boolean isPending = true;
      public boolean queueImmunity;
      // Paper end - Optimize network
-+    private io.netty.channel.@Nullable SingleThreadEventLoop eventLoop; // Paper / Leaf / SoraPaper - optimise non-flush packet sending
++    private volatile io.netty.channel.@Nullable SingleThreadEventLoop eventLoop; // Paper / Leaf / SoraPaper - optimise non-flush packet sending
  
      public Connection(final PacketFlow receiving) {
          this.receiving = receiving;
