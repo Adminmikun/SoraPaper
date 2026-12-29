@@ -49,7 +49,7 @@
      private void tickChunks() {
          long time = this.level.getGameTime();
          long timeDiff = time - this.lastInhabitedUpdate;
-@@ -516,7 +_,46 @@
+@@ -516,7 +_,49 @@
              this.broadcastChangedChunks(profiler);
              profiler.pop();
          }
@@ -63,15 +63,18 @@
 +            }
 +            if (this.level.paperConfig().entities.spawning.perPlayerMobSpawns && this._pufferfish_spawnCountsReady.getAndSet(false)) {
 +                final int mapped = this.distanceManager.getNaturalSpawnChunkCount();
++                // Verified concurrency invariant: ServerLevel#getAllEntities() delegates to Moonrise EntityLookup#getAll(),
++                // which acquires synchronized(accessibleEntities) and returns an immutable Arrays.copyOf ArrayIterable snapshot.
++                // NaturalSpawner.createStateAsync only reads immutable BlockPos/entity metadata and concurrent fullChunks.
 +                final Iterable<Entity> allEntities = this.level.getAllEntities();
-+                this.level.getServer().mobSpawnExecutor.submit(() -> {
-+                    try {
-+                        this.lastSpawnState = NaturalSpawner.createStateAsync(mapped, allEntities, this.level);
-+                    } finally {
-+                        // SoraPaper JMM fix: always reset ready flag in finally so an exception can never permanently halt spawning
-+                        this._pufferfish_spawnCountsReady.set(true);
-+                    }
-+                });
++                final String worldLabel = this.level.dimension().identifier().toString();
++                this.level.getServer().mobSpawnExecutor.submit(() ->
++                    dev.soramc.sorapaper.async.SoraAsyncErrorRateLimiter.runAsyncMobSpawnTask(
++                        worldLabel,
++                        this._pufferfish_spawnCountsReady,
++                        () -> this.lastSpawnState = NaturalSpawner.createStateAsync(mapped, allEntities, this.level)
++                    )
++                );
 +            }
 +        }
 +        // Pufferfish / Leaf / SoraPaper end
