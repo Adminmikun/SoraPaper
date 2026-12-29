@@ -1,5 +1,262 @@
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
+@@ -196,7 +_,7 @@
+     private final ServerChunkCache chunkSource;
+     private final MinecraftServer server;
+     public final io.papermc.paper.world.saveddata.PaperLevelOverrides serverLevelData; // Paper - type
+-    private final EntityTickList entityTickList = new EntityTickList();
++    private final EntityTickList entityTickList = new EntityTickList(this); // Leaf - SparklyPaper - parallel world ticking
+     private final ServerWaypointManager waypointManager;
+     private EnvironmentAttributeSystem environmentAttributes;
+     // Paper - rewrite chunk system
+@@ -221,6 +_,11 @@
+     private final StructureCheck structureCheck;
+     private final boolean tickTime;
+     private final LevelDebugSynchronizers debugSynchronizers = new LevelDebugSynchronizers(this);
++    // Leaf start - SparklyPaper - parallel world ticking
++    public final java.util.concurrent.ExecutorService tickExecutor;
++    public final java.util.concurrent.ConcurrentLinkedQueue<org.dreeam.leaf.async.world.WorldReadRequest> asyncReadRequestQueue;
++    private volatile boolean isShuttingDown = false; // Shutdown handling for async reads
++    // Leaf end - SparklyPaper - parallel world ticking
+ 
+     // CraftBukkit start
+     private final ResourceKey<LevelStem> typeKey;
+@@ -237,6 +_,57 @@
+     private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
+     public final org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(DATA_TYPE_REGISTRY);
+     private final alternate.current.wire.WireHandler wireHandler = new alternate.current.wire.WireHandler(this); // Paper - optimize redstone (Alternate Current)
++    public final org.dreeam.leaf.async.tracker.AsyncTracker leaf$asyncTracker = new org.dreeam.leaf.async.tracker.AsyncTracker(this); // Leaf / SoraPaper - Hardened Async Entity Tracker
++
++    // SoraPaper start - per-world MSPT tracking, Adaptive Scaler feed & Fish PWT API
++    public final ca.spottedleaf.common.time.TickData sorapaper$tickTimes5s = new ca.spottedleaf.common.time.TickData(java.util.concurrent.TimeUnit.SECONDS.toNanos(5L));
++    public final ca.spottedleaf.common.time.TickData sorapaper$tickTimes10s = new ca.spottedleaf.common.time.TickData(java.util.concurrent.TimeUnit.SECONDS.toNanos(10L));
++    public final ca.spottedleaf.common.time.TickData sorapaper$tickTimes1m = new ca.spottedleaf.common.time.TickData(java.util.concurrent.TimeUnit.MINUTES.toNanos(1L));
++    private final long[] sorapaper$recentTickTimesNanos = new long[100];
++    private int sorapaper$recentTickIndex = 0;
++    private int sorapaper$recentTickCount = 0;
++    private long sorapaper$lastWorldTickStartNs = 0L;
++    private final Object sorapaper$tickStatsLock = new Object();
++
++    public void sorapaper$recordWorldTick(final long startNs, final long endNs) {
++        final long durationNs = Math.max(0L, endNs - startNs);
++        final long prevStart = this.sorapaper$lastWorldTickStartNs == 0L ? startNs : this.sorapaper$lastWorldTickStartNs;
++        this.sorapaper$lastWorldTickStartNs = startNs;
++        final ca.spottedleaf.common.time.TickTime tickTime = new ca.spottedleaf.common.time.TickTime(
++            prevStart, startNs, startNs, 0L, endNs, 0L, 0L, 0L, false
++        );
++        synchronized (this.sorapaper$tickStatsLock) {
++            this.sorapaper$tickTimes5s.addDataFrom(tickTime);
++            this.sorapaper$tickTimes10s.addDataFrom(tickTime);
++            this.sorapaper$tickTimes1m.addDataFrom(tickTime);
++            this.sorapaper$recentTickTimesNanos[this.sorapaper$recentTickIndex] = durationNs;
++            this.sorapaper$recentTickIndex = (this.sorapaper$recentTickIndex + 1) % this.sorapaper$recentTickTimesNanos.length;
++            if (this.sorapaper$recentTickCount < this.sorapaper$recentTickTimesNanos.length) {
++                this.sorapaper$recentTickCount++;
++            }
++        }
++        dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.recordWorldTick(this, durationNs);
++    }
++
++    public long[] sorapaper$getRecentTickTimesNanos() {
++        synchronized (this.sorapaper$tickStatsLock) {
++            return this.sorapaper$recentTickTimesNanos.clone();
++        }
++    }
++
++    public double sorapaper$getAverageTickTimeMillis() {
++        synchronized (this.sorapaper$tickStatsLock) {
++            if (this.sorapaper$recentTickCount == 0) {
++                return 0.0;
++            }
++            long sum = 0L;
++            for (int i = 0; i < this.sorapaper$recentTickCount; i++) {
++                sum += this.sorapaper$recentTickTimesNanos[i];
++            }
++            return ((double) sum / this.sorapaper$recentTickCount) * 1.0E-6D;
++        }
++    }
++    // SoraPaper end - per-world MSPT tracking
+ 
+     @Override
+     public @Nullable LevelChunk getChunkIfLoaded(int x, int z) {
+@@ -742,6 +_,15 @@
+         this.chunkDataController = new ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.ChunkDataController((ServerLevel)(Object)this, this.chunkTaskScheduler);
+         // Paper end - rewrite chunk system
+         this.getCraftServer().addWorld(this.getWorld()); // CraftBukkit
++        // Leaf start - SparklyPaper - parallel world ticking
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            this.tickExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(new org.dreeam.leaf.async.world.SparklyPaperServerLevelTickExecutorThreadFactory(this.getWorld().getName()));
++            this.asyncReadRequestQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
++        } else {
++            this.tickExecutor = null;
++            this.asyncReadRequestQueue = null;
++        }
++        // Leaf end - SparklyPaper - parallel world ticking
+     }
+ 
+     // Paper start
+@@ -795,10 +_,148 @@
+         return previous;
+     }
+ 
++    // Leaf start - SparklyPaper - parallel world ticking - Shutdown handling for async reads
++    public boolean isShuttingDown() {
++        return this.isShuttingDown;
++    }
++
++    public void prepareShutdown() {
++        this.isShuttingDown = true;
++        org.dreeam.leaf.async.world.WorldReadRequest req;
++        int clearedRequests = 0;
++        while ((req = this.asyncReadRequestQueue.poll()) != null) {
++            req.future().completeExceptionally(new IllegalStateException("World " + this.getWorld().getName() + " is shutting down. Cannot process buffered read: " + req.type()));
++            clearedRequests++;
++        }
++        if (clearedRequests > 0) {
++            MinecraftServer.LOGGER.info("PWT: Cleared {} pending async read requests for world {} during shutdown.", clearedRequests, this.getWorld().getName());
++        }
++    }
++    // Leaf end - SparklyPaper - parallel world ticking - Shutdown handling for async reads
++
++    // Leaf start - SparklyPaper - parallel world ticking
++    private void processAsyncReadRequests() {
++        // Clear queue if buffering gets disabled to prevent memory leaks
++        if (org.dreeam.leaf.async.world.UnsafeReadPolicy.BUFFERED != org.dreeam.leaf.async.world.UnsafeReadPolicy.current() && !this.asyncReadRequestQueue.isEmpty()) {
++            org.dreeam.leaf.async.world.WorldReadRequest req;
++            while ((req = this.asyncReadRequestQueue.poll()) != null) {
++                req.future().completeExceptionally(new IllegalStateException("Async read buffering disabled while request was pending."));
++            }
++            return;
++        }
++
++        org.dreeam.leaf.async.world.WorldReadRequest request;
++        int processed = 0;
++        // Limit processing per tick to avoid stalling the tick loop
++        int maxToProcess = 16384; // Consider making this configurable
++
++        while (processed < maxToProcess && (request = this.asyncReadRequestQueue.poll()) != null) {
++            processed++;
++            // Ensure we are on the correct thread before executing
++            // This check might be redundant if called correctly from tick(), but good for safety
++            ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, "Processing async read request off-thread");
++
++            try {
++                Object result = executeReadRequest(request);
++                request.future().complete(result);
++            } catch (Throwable t) {
++                // Log the error from the tick thread side
++                org.bukkit.Bukkit.getLogger().log(java.util.logging.Level.SEVERE, "Exception processing buffered async world read for type " + request.type(), t);
++                request.future().completeExceptionally(t);
++            }
++        }
++    }
++
++    // Executes the actual read operation based on the request type
++    public Object executeReadRequest(final org.dreeam.leaf.async.world.WorldReadRequest request) {
++        Object[] params = request.params();
++        BlockPos pos; // Declare pos outside the switch
++
++        switch (request.type()) {
++            case BLOCK_GET_NMS_STATE: { //
++                pos = (BlockPos) params[0];
++                return this.getBlockState(pos);
++            }
++            case BLOCK_GET_BIOME: {
++                pos = (BlockPos) params[0];
++                return this.getNoiseBiome(pos.getX() >> 2, pos.getY() >> 2, pos.getZ() >> 2);
++            }
++            case BLOCK_GET_COMPUTED_BIOME: {
++                pos = (BlockPos) params[0];
++                return this.getBiome(pos);
++            }
++            case BLOCK_IS_INDIRECTLY_POWERED: {
++                pos = (BlockPos) params[0];
++                return this.hasNeighborSignal(pos);
++            }
++            case BLOCK_GET_BLOCK_POWER: {
++                pos = (BlockPos) params[0];
++                org.bukkit.block.BlockFace face = (org.bukkit.block.BlockFace) params[1];
++                boolean searchSelfIncluded = face == org.bukkit.block.BlockFace.SELF;
++                Direction onlyFace = org.bukkit.craftbukkit.block.CraftBlock.blockFaceToNotch(face);
++
++                int power = net.minecraft.world.level.redstone.Redstone.SIGNAL_NONE;
++                for (Direction direction : net.minecraft.world.level.SignalGetter.DIRECTIONS) {
++                    if (!searchSelfIncluded && direction != onlyFace) {
++                        continue;
++                    }
++
++                    BlockPos neighborPos = pos.relative(direction);
++                    if (this.hasSignal(neighborPos, direction)) {
++                        BlockState state = this.getBlockState(neighborPos);
++                        if (state.hasProperty(net.minecraft.world.level.block.RedStoneWireBlock.POWER)) {
++                            power = Math.max(state.getValue(net.minecraft.world.level.block.RedStoneWireBlock.POWER), power);
++                            if (power == net.minecraft.world.level.redstone.Redstone.SIGNAL_MAX) {
++                                return power;
++                            }
++                        }
++                    }
++                }
++
++                if (power != net.minecraft.world.level.redstone.Redstone.SIGNAL_NONE) {
++                    return power;
++                }
++
++                // Simplified indirect check for faces
++                if (searchSelfIncluded) {
++                    return this.hasNeighborSignal(pos) ? net.minecraft.world.level.redstone.Redstone.SIGNAL_MAX : net.minecraft.world.level.redstone.Redstone.SIGNAL_MIN;
++                }
++                return this.getSignal(pos, onlyFace) > 0 ? net.minecraft.world.level.redstone.Redstone.SIGNAL_MAX : net.minecraft.world.level.redstone.Redstone.SIGNAL_MIN;
++            }
++            case BLOCK_RAY_TRACE: {
++                pos = (BlockPos) params[0];
++                org.bukkit.Location start = (org.bukkit.Location) params[1];
++                org.bukkit.util.Vector direction = (org.bukkit.util.Vector) params[2];
++                double maxDistance = (double) params[3];
++                org.bukkit.FluidCollisionMode fluidCollisionMode = (org.bukkit.FluidCollisionMode) params[4];
++
++                org.bukkit.util.Vector dir = direction.clone().normalize().multiply(maxDistance);
++                Vec3 startPos = org.bukkit.craftbukkit.util.CraftLocation.toVec3(start);
++                Vec3 endPos = startPos.add(dir.getX(), dir.getY(), dir.getZ());
++
++                return this.clip(new net.minecraft.world.level.ClipContext(startPos, endPos, net.minecraft.world.level.ClipContext.Block.OUTLINE, org.bukkit.craftbukkit.CraftFluidCollisionMode.toFluid(fluidCollisionMode), net.minecraft.world.phys.shapes.CollisionContext.empty()), pos); // Pass block pos
++            }
++            case BLOCK_CAN_PLACE: {
++                pos = (BlockPos) params[0];
++                org.bukkit.block.data.BlockData data = (org.bukkit.block.data.BlockData) params[1];
++                net.minecraft.world.level.block.state.BlockState nmsData = ((org.bukkit.craftbukkit.block.data.CraftBlockData) data).getState();
++                return nmsData.canSurvive(this, pos);
++            }
++            // Add cases for other ReadOperationType values here...
++            // case GET_ENTITIES_IN_BOX: ... (complex, needs careful list handling)
++
++            default:
++                throw new UnsupportedOperationException("Unsupported buffered read type: " + request.type());
++        }
++    }
++    // Leaf end - SparklyPaper - parallel world ticking
++
+     public void tick(final BooleanSupplier haveTime) {
+         ProfilerFiller profiler = Profiler.get();
+         this.handlingTick = true;
+         this.environmentAttributes().invalidateTickCache();
++        this.fallingBlockColumnLimits.clear(); // Sakura - limit instant block falling
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) this.processAsyncReadRequests(); // Leaf - SparklyPaper - parallel world ticking
+         TickRateManager tickRateManager = this.tickRateManager();
+         boolean runs = tickRateManager.runsNormally();
+         if (runs) {
+@@ -809,6 +_,12 @@
+             profiler.pop();
+         }
+ 
++        // Leaf start - SparklyPaper - parallel world ticking
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING && (++this.tickedBlocksOrFluids & 7L) != 0L) {
++            this.moonrise$midTickTasks();
++        }
++        // Leaf end - SparklyPaper - parallel world ticking
++
+         int percentage = this.getGameRules().get(GameRules.PLAYERS_SLEEPING_PERCENTAGE);
+         if (this.sleepStatus.areEnoughSleeping(percentage) && this.sleepStatus.areEnoughDeepSleeping(percentage, this.players)) {
+             Optional<Holder<WorldClock>> defaultClock = this.dimensionType().defaultClock();
 @@ -882,6 +_,7 @@
              }
  
@@ -8,6 +265,25 @@
              this.entityTickList
                  .forEach(
                      entity -> {
+@@ -918,6 +_,9 @@
+ 
+         profiler.push("entityManagement");
+         // Paper - rewrite chunk system
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) {
++            this.getChunkSource().chunkMap.tick(); // Leaf / SoraPaper - 0331 post-entity-tick read barrier for Async Entity Tracker
++        }
+         profiler.pop();
+         profiler.push("debugSynchronizers");
+         if (this.debugSynchronizers.hasAnySubscriberFor(DebugSubscriptions.NEIGHBOR_UPDATES)) {
+@@ -929,6 +_,8 @@
+ 
+         this.debugSynchronizers.tick(this.server.debugSubscribers());
+         profiler.pop();
++        this.environmentAttributes().invalidateTickCache();
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) { this.leaf$asyncTracker.onEntitiesTickEnd(); } // Leaf - Multithreaded tracker
+     }
+ 
+     @Override
 @@ -960,13 +_,17 @@
          this.players.stream().filter(LivingEntity::isSleeping).collect(Collectors.toList()).forEach(player -> player.stopSleepInBed(false, false));
      }
@@ -61,6 +337,144 @@
              BlockPos pos = this.findLightningTargetAround(this.getBlockRandomPos(minX, 0, minZ, 15));
              if (this.isRainingAt(pos)) {
                  DifficultyInstance difficulty = this.getCurrentDifficultyAt(pos);
+@@ -1354,7 +_,10 @@
+             fluidState.tick(this, pos, blockState);
+         }
+         // Paper start - rewrite chunk system
+-        if ((++this.tickedBlocksOrFluids & 7L) != 0L) {
++        // Leaf start - SparklyPaper - parallel world ticking (only run mid-tick at the end of each tick / fixes concurrency bugs related to executeMidTickTasks)
++        ++this.tickedBlocksOrFluids;
++        if (!dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING && (this.tickedBlocksOrFluids & 7L) != 0L) {
++            // Leaf end - SparklyPaper - parallel world ticking (only run mid-tick at the end of each tick / fixes concurrency bugs related to executeMidTickTasks)
+             ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
+         }
+         // Paper end - rewrite chunk system
+@@ -1367,7 +_,10 @@
+             state.tick(this, pos, this.random);
+         }
+         // Paper start - rewrite chunk system
+-        if ((++this.tickedBlocksOrFluids & 7L) != 0L) {
++        // Leaf start - SparklyPaper - parallel world ticking (only run mid-tick at the end of each tick / fixes concurrency bugs related to executeMidTickTasks)
++        ++this.tickedBlocksOrFluids;
++        if (!dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING && (this.tickedBlocksOrFluids & 7L) != 0L) {
++            // Leaf end - SparklyPaper - parallel world ticking (only run mid-tick at the end of each tick / fixes concurrency bugs related to executeMidTickTasks)
+             ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
+         }
+         // Paper end - rewrite chunk system
+@@ -1619,6 +_,7 @@
+     }
+ 
+     private void addPlayer(final ServerPlayer player) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, "Cannot add player off-main"); // Leaf - SparklyPaper - parallel world ticking (async is no longer safe; schedule on main; additional concurrency issues logs)
+         Entity existing = this.getEntity(player.getUUID());
+         if (existing != null) {
+             LOGGER.warn("Force-added player with duplicate UUID {}", player.getUUID());
+@@ -1631,7 +_,13 @@
+ 
+     // CraftBukkit start
+     private boolean addEntity(final Entity entity, final org.bukkit.event.entity.CreatureSpawnEvent.@Nullable SpawnReason spawnReason) {
+-        org.spigotmc.AsyncCatcher.catchOp("entity add"); // Spigot
++        // Leaf start - SparklyPaper - parallel world ticking
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, "Cannot add entity off-main"); // Leaf - SparklyPaper - parallel world ticking (additional concurrency issues logs)
++        } else {
++            org.spigotmc.AsyncCatcher.catchOp("entity add"); // Spigot
++        }
++        // Leaf end - SparklyPaper - parallel world ticking
+         entity.generation = false; // Paper - Don't fire sync event during generation; Reset flag if it was added during a ServerLevel generation process
+         // Paper start - extra debug info
+         if (entity.valid) {
+@@ -2174,6 +_,46 @@
+         return result;
+     }
+ 
++    // Leaf start - Remove stream in CraftWorld#spawnParticle
++    public <T extends ParticleOptions> int sendParticlesSourceBukkit(
++        final @Nullable List<org.bukkit.entity.Player> receivers,
++        final @Nullable Entity sender,
++        final T particle,
++        final boolean overrideLimiter,
++        final boolean alwaysShow,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double speed
++    ) {
++        if (receivers == null) {
++            return this.sendParticlesSource(this.players, sender, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed);
++        }
++        final ClientboundLevelParticlesPacket packet = new ClientboundLevelParticlesPacket(
++            particle, overrideLimiter, alwaysShow, x, y, z, (float) xDist, (float) yDist, (float) zDist, (float) speed, count
++        );
++        int result = 0;
++        for (int i = 0, size = receivers.size(); i < size; i++) {
++            final org.bukkit.entity.Player bukkitPlayer = receivers.get(i);
++            if (bukkitPlayer == null) {
++                continue;
++            }
++            final ServerPlayer player = ((org.bukkit.craftbukkit.entity.CraftPlayer) bukkitPlayer).getHandle();
++            if (sender != null && !player.getBukkitEntity().canSee(sender.getBukkitEntity())) {
++                continue;
++            }
++            if (this.sendParticles(player, overrideLimiter, x, y, z, packet)) {
++                result++;
++            }
++        }
++        return result;
++    }
++    // Leaf end - Remove stream in CraftWorld#spawnParticle
++
+     public <T extends ParticleOptions> boolean sendParticles(
+         final ServerPlayer player,
+         final T particle,
+@@ -2200,13 +_,40 @@
+         if (player.level() != this) {
+             return false;
+         } else {
+-            BlockPos pos = player.blockPosition();
+-            if (pos.closerToCenterThan(new Vec3(x, y, z), overrideLimiter ? 512.0 : 32.0)) {
+-                player.connection.send(packet);
++            // SoraPaper start - distance-LOD Bedrock-aware particle throttle (zero-alloc distance check)
++            final double dx = player.getX() - x;
++            final double dy = player.getY() - y;
++            final double dz = player.getZ() - z;
++            final double distSq = dx * dx + dy * dy + dz * dz;
++            final double maxDist = overrideLimiter ? 512.0 : 32.0;
++            if (distSq <= maxDist * maxDist) {
++                Packet<?> toSend = packet;
++                if (packet instanceof ClientboundLevelParticlesPacket particlePacket) {
++                    final dev.soramc.sorapaper.perf.ParticleThrottleBucket.Config throttleCfg =
++                        dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.particleConfig();
++                    if (throttleCfg.enabled()) {
++                        final net.minecraft.resources.Identifier key =
++                            net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.getKey(particlePacket.getParticle().getType());
++                        final int allowed = player.sorapaper$particleBucket.evaluate(
++                            this.getGameTime(),
++                            distSq,
++                            particlePacket.getCount(),
++                            key != null ? key.toString() : null,
++                            player.getUUID(),
++                            throttleCfg
++                        );
++                        toSend = dev.soramc.sorapaper.perf.ParticleThrottleBucket.applyCount(particlePacket, allowed);
++                        if (toSend == null) {
++                            return false;
++                        }
++                    }
++                }
++                player.connection.send(toSend);
+                 return true;
+             } else {
+                 return false;
+             }
++            // SoraPaper end - distance-LOD Bedrock-aware particle throttle
+         }
+     }
+ 
 @@ -2530,6 +_,7 @@
  
          for (TickingBlockEntity ticker : this.blockEntityTickers) {

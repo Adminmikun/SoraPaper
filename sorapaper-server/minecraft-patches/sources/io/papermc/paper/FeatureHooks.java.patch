@@ -1,0 +1,42 @@
+--- a/io/papermc/paper/FeatureHooks.java
++++ b/io/papermc/paper/FeatureHooks.java
+@@ -69,6 +_,14 @@
+     }
+ 
+     public static Set<Long> getSentChunkKeys(final ServerPlayer player) {
++        // Leaf start - Multithreaded tracker
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) {
++            LongOpenHashSet set = player.moonrise$getChunkLoader().getSentChunksRaw();
++            synchronized (set) {
++                return LongSets.unmodifiable(new LongOpenHashSet(set));
++            }
++        }
++        // Leaf end - Multithreaded tracker
+         return LongSets.unmodifiable(player.moonrise$getChunkLoader().getSentChunksRaw().clone()); // Paper - rewrite chunk system
+     }
+ 
+@@ -80,10 +_,21 @@
+         final LongOpenHashSet rawChunkKeys = player.moonrise$getChunkLoader().getSentChunksRaw();
+         final ObjectSet<org.bukkit.Chunk> chunks = new ObjectOpenHashSet<>(rawChunkKeys.size());
+         final World world = player.level().getWorld();
+-        final LongIterator iter = player.moonrise$getChunkLoader().getSentChunksRaw().longIterator();
+-        while (iter.hasNext()) {
+-            chunks.add(world.getChunkAt(iter.nextLong(), false));
++        // Leaf start - Multithreaded tracker
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) {
++            synchronized (rawChunkKeys) {
++                final LongIterator iter = rawChunkKeys.longIterator();
++                while (iter.hasNext()) {
++                    chunks.add(world.getChunkAt(iter.nextLong(), false));
++                }
++            }
++        } else {
++            final LongIterator iter = rawChunkKeys.longIterator();
++            while (iter.hasNext()) {
++                chunks.add(world.getChunkAt(iter.nextLong(), false));
++            }
+         }
++        // Leaf end - Multithreaded tracker
+         // Paper end - rewrite chunk system
+         return ObjectSets.unmodifiable(chunks);
+     }

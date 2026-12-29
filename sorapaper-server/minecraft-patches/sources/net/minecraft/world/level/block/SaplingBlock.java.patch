@@ -1,0 +1,66 @@
+--- a/net/minecraft/world/level/block/SaplingBlock.java
++++ b/net/minecraft/world/level/block/SaplingBlock.java
+@@ -25,6 +_,35 @@
+     private static final VoxelShape SHAPE = Block.column(12.0, 0.0, 12.0);
+     protected final TreeGrower treeGrower;
+     public static org.bukkit.@org.jspecify.annotations.Nullable TreeType treeType; // CraftBukkit
++    public static final ThreadLocal<org.bukkit.@org.jspecify.annotations.Nullable TreeType> treeTypeRT = new ThreadLocal<>(); // Leaf - SparklyPaper - parallel world ticking (from Folia)
++
++    // Leaf start - SparklyPaper - parallel world ticking
++    // refer to original field in case plugins attempt to modify it
++    public static org.bukkit.@org.jspecify.annotations.Nullable TreeType getTreeTypeRT() {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            org.bukkit.TreeType treeTypeRTCopy;
++            if ((treeTypeRTCopy = treeTypeRT.get()) != null)
++                return treeTypeRTCopy;
++            synchronized (SaplingBlock.class) {
++                return treeType;
++            }
++        } else {
++            return treeType;
++        }
++    }
++
++    // update original field in case plugins attempt to access it
++    public static void setTreeTypeRT(final org.bukkit.@org.jspecify.annotations.Nullable TreeType value) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            treeTypeRT.set(value);
++            synchronized (SaplingBlock.class) {
++                treeType = value;
++            }
++        } else {
++            treeType = value;
++        }
++    }
++    // Leaf end - SparklyPaper - parallel world ticking
+ 
+     @Override
+     public MapCodec<? extends SaplingBlock> codec() {
+@@ -59,7 +_,7 @@
+             } else {
+                 level.captureTreeGeneration = true;
+                 java.util.List<org.bukkit.craftbukkit.block.CraftBlockState> capturedBlockStates;
+-                org.bukkit.TreeType treeType;
++                org.bukkit.TreeType treeTypeLocal; // Leaf - SparklyPaper - parallel world ticking
+                 try {
+                     this.treeGrower.growTree(level, level.getChunkSource().getGenerator(), pos, state, random);
+                 } finally {
+@@ -68,14 +_,14 @@
+                     capturedBlockStates = new java.util.ArrayList<>(level.capturedBlockStates.values());
+                     level.capturedBlockStates.clear();
+ 
+-                    treeType = SaplingBlock.treeType;
+-                    SaplingBlock.treeType = null;
++                    treeTypeLocal = SaplingBlock.getTreeTypeRT(); // Leaf - SparklyPaper - parallel world ticking
++                    SaplingBlock.setTreeTypeRT(null); // Leaf - SparklyPaper - parallel world ticking
+                 }
+                 if (!capturedBlockStates.isEmpty()) {
+                     org.bukkit.Location location = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(pos, level);
+                     org.bukkit.event.world.StructureGrowEvent event = null;
+-                    if (treeType != null) {
+-                        event = new org.bukkit.event.world.StructureGrowEvent(location, treeType, false, null, (java.util.List<org.bukkit.block.BlockState>) (java.util.List<? extends org.bukkit.block.BlockState>) capturedBlockStates);
++                    if (treeTypeLocal != null) { // Leaf - SparklyPaper - parallel world ticking - fix missing stuff from original sparkly paper
++                        event = new org.bukkit.event.world.StructureGrowEvent(location, treeTypeLocal, false, null, (java.util.List<org.bukkit.block.BlockState>) (java.util.List<? extends org.bukkit.block.BlockState>) capturedBlockStates); // Leaf - SparklyPaper - parallel world ticking - fix missing stuff from original sparkly paper
+                         org.bukkit.Bukkit.getPluginManager().callEvent(event);
+                     }
+                     if (event == null || !event.isCancelled()) {

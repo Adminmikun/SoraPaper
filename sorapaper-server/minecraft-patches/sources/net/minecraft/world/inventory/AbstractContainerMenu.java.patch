@@ -1,5 +1,20 @@
 --- a/net/minecraft/world/inventory/AbstractContainerMenu.java
 +++ b/net/minecraft/world/inventory/AbstractContainerMenu.java
+@@ -93,8 +_,14 @@
+ 
+     public void startOpen() {}
+     // CraftBukkit end
++    public Throwable containerCreationStacktrace; // Leaf - SparklyPaper - parallel world ticking (debugging)
+ 
+     protected AbstractContainerMenu(final @Nullable MenuType<?> menuType, final int containerId) {
++        // Leaf start - SparklyPaper - parallel world ticking (debugging)
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING && false) {
++            this.containerCreationStacktrace = new Throwable();
++        }
++        // Leaf end - SparklyPaper - parallel world ticking (debugging)
+         this.menuType = menuType;
+         this.containerId = containerId;
+     }
 @@ -893,6 +_,7 @@
  
          float totalPercent = 0.0F;

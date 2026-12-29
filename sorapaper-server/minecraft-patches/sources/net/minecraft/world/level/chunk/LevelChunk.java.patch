@@ -61,6 +61,14 @@
      }
  
      @Override
+@@ -365,6 +_,7 @@
+ 
+     @Override
+     public @Nullable BlockState setBlockState(final BlockPos pos, final BlockState state, final @Block.UpdateFlags int flags) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, pos, "Updating block asynchronously"); // Leaf - SparklyPaper - parallel world ticking (additional concurrency issues logs)
+         int y = pos.getY();
+         LevelChunkSection section = this.getSection(this.getSectionIndex(y));
+         boolean wasEmpty = section.hasOnlyAir();
 @@ -381,10 +_,13 @@
          }
  

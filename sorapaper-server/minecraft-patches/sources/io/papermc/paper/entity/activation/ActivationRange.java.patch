@@ -1,5 +1,14 @@
 --- a/io/papermc/paper/entity/activation/ActivationRange.java
 +++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -121,7 +_,7 @@
+      *
+      * @param world
+      */
+-    public static void activateEntities(final Level world) {
++    public synchronized static void activateEntities(final Level world) { // Leaf - SparklyPaper - parallel world ticking
+         final int miscActivationRange = world.spigotConfig.miscActivationRange;
+         final int raiderActivationRange = world.spigotConfig.raiderActivationRange;
+         final int animalActivationRange = world.spigotConfig.animalActivationRange;
 @@ -142,6 +_,15 @@
          maxRange = Math.max(maxRange, villagerActivationRange);
          maxRange = Math.min((world.spigotConfig.simulationDistance << 4) - 8, maxRange);

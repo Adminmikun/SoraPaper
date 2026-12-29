@@ -1,0 +1,48 @@
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -128,6 +_,7 @@
+     public boolean isPending = true;
+     public boolean queueImmunity;
+     // Paper end - Optimize network
++    private io.netty.channel.@Nullable SingleThreadEventLoop eventLoop; // Paper / Leaf / SoraPaper - optimise non-flush packet sending
+ 
+     public Connection(final PacketFlow receiving) {
+         this.receiving = receiving;
+@@ -137,6 +_,7 @@
+     public void channelActive(final ChannelHandlerContext ctx) throws Exception {
+         super.channelActive(ctx);
+         this.channel = ctx.channel();
++        this.eventLoop = this.channel.eventLoop() instanceof io.netty.channel.SingleThreadEventLoop singleThreadLoop ? singleThreadLoop : null; // Paper / Leaf / SoraPaper - optimise non-flush packet sending
+         this.address = this.channel.remoteAddress();
+         this.preparing = false; // Spigot
+         if (this.delayedDisconnect != null) {
+@@ -487,7 +_,13 @@
+         if (this.channel.eventLoop().inEventLoop()) {
+             this.doSendPacket(packet, listener, flush);
+         } else {
+-            this.channel.eventLoop().execute(() -> this.doSendPacket(packet, listener, flush));
++            // Paper / Leaf / SoraPaper start - optimise non-flush packet sending (independent of Priority Flush for ProtocolLib compat)
++            if (this.eventLoop != null && dev.soramc.sorapaper.network.NetworkTransportGuard.shouldUseLazyExecute(dev.soramc.sorapaper.config.SoraStaticConfig.NETWORK_LAZY_EXECUTE_NON_FLUSH, flush)) {
++                this.eventLoop.lazyExecute(() -> this.doSendPacket(packet, listener, false));
++            } else {
++                this.channel.eventLoop().execute(() -> this.doSendPacket(packet, listener, flush));
++            }
++            // Paper / Leaf / SoraPaper end - optimise non-flush packet sending
+         }
+     }
+ 
+@@ -836,7 +_,13 @@
+ 
+     public void setupCompression(final int threshold, final boolean validateDecompressed) {
+         if (threshold >= 0) {
+-            com.velocitypowered.natives.compression.VelocityCompressor compressor = com.velocitypowered.natives.util.Natives.compress.get().create(io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1)); // Paper - Use Velocity cipher
++            // SoraPaper start - deployment.mode standalone compression level
++            int compressionLevel = io.papermc.paper.configuration.GlobalConfiguration.get().misc.compressionLevel.or(-1);
++            if (compressionLevel == -1 && dev.soramc.sorapaper.config.SoraRuntimeConfig.get().isStandaloneMode()) {
++                compressionLevel = dev.soramc.sorapaper.config.SoraRuntimeConfig.get().standaloneCompressionLevel();
++            }
++            com.velocitypowered.natives.compression.VelocityCompressor compressor = com.velocitypowered.natives.util.Natives.compress.get().create(compressionLevel); // Paper - Use Velocity cipher
++            // SoraPaper end - deployment.mode standalone compression level
+             if (this.channel.pipeline().get(HandlerNames.DECOMPRESS) instanceof CompressionDecoder compressionDecoder) {
+                 compressionDecoder.setThreshold(compressor, threshold, validateDecompressed); // Paper - Use Velocity cipher
+             } else {

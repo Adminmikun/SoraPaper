@@ -1,0 +1,17 @@
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -317,6 +_,14 @@
+         }
+ 
+         boolean flush = !this.suspendFlushingOnServerThread || !this.server.isSameThread();
++        // SoraPaper start - Netty Priority Flush (PvP/Anticheat/Litematica/GUI immediate flush; preserves Netty FIFO)
++        if (!flush && dev.soramc.sorapaper.config.SoraStaticConfig.NETWORK_PRIORITY_FLUSH) {
++            final net.minecraft.server.level.ServerPlayer recipient = (this instanceof ServerGamePacketListenerImpl gameListener) ? gameListener.player : null;
++            if (dev.soramc.sorapaper.network.PriorityFlushClassifier.isImmediateFlush(packet, recipient)) {
++                flush = true;
++            }
++        }
++        // SoraPaper end - Netty Priority Flush
+ 
+         try {
+             this.connection.send(packet, listener, flush);

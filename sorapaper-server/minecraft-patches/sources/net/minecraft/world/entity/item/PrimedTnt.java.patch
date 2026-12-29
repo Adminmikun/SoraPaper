@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/entity/item/PrimedTnt.java
++++ b/net/minecraft/world/entity/item/PrimedTnt.java
+@@ -200,7 +_,11 @@
+     }
+ 
+     public void setFuse(final int time) {
+-        this.entityData.set(DATA_FUSE_ID, time);
++        // Slice start - packet obfuscation and reduction; obfuscate tnt fuse
++        final int phase = (((time - 1) / 10) & 1) == 0 ? 0 : 10;
++        final int obfuscatedFuse = 80 - phase - 1;
++        this.entityData.set(DATA_FUSE_ID, time, obfuscatedFuse);
++        // Slice end - packet obfuscation and reduction; obfuscate tnt fuse
+     }
+ 
+     public int getFuse() {

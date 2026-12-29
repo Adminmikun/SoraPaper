@@ -1,0 +1,44 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -1129,7 +_,7 @@
+         if (changedFullStatus.isEmpty()) {
+             return;
+         }
+-        if (!TickThread.isTickThread()) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING && !TickThread.isTickThreadFor(world) || !TickThread.isTickThread()) { // Leaf - SparklyPaper - parallel world ticking
+             // These will be handled on the next ServerChunkCache$MainThreadExecutor#pollTask, as it runs the distance manager update
+             // which will invoke processTicketUpdates
+             this.offThreadPendingFullLoadUpdate.addAll(changedFullStatus);
+@@ -1150,7 +_,13 @@
+ 
+     // note: never call while inside the chunk system, this will absolutely break everything
+     public void processUnloads() {
+-        TickThread.ensureTickThread("Cannot unload chunks off-main");
++        // Leaf start - SparklyPaper - parallel world ticking
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            TickThread.ensureTickThread(world, "Cannot unload chunks off-main");
++        } else {
++            TickThread.ensureTickThread("Cannot unload chunks off-main");
++        }
++        // Leaf end - SparklyPaper - parallel world ticking
+ 
+         if (BLOCK_TICKET_UPDATES.get() == Boolean.TRUE) {
+             throw new IllegalStateException("Cannot unload chunks recursively");
+@@ -1405,6 +_,8 @@
+         return Boolean.FALSE;
+     });
+ 
++    public boolean areTicketUpdatesBlocked() { return BLOCK_TICKET_UPDATES.get() == Boolean.TRUE; } // Leaf - SparklyPaper - parallel world ticking
++
+     public Boolean blockTicketUpdates() {
+         final Boolean ret = BLOCK_TICKET_UPDATES.get();
+         BLOCK_TICKET_UPDATES.set(Boolean.TRUE);
+@@ -1419,7 +_,7 @@
+         if (BLOCK_TICKET_UPDATES.get() == Boolean.TRUE) {
+             throw new IllegalStateException("Cannot update ticket level while unloading chunks or updating entity manager");
+         }
+-        final boolean isTickThread = TickThread.isTickThread();
++        final boolean isTickThread = dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING ? TickThread.isTickThreadFor(world) : TickThread.isTickThread(); // Leaf - SparklyPaper - parallel world ticking
+ 
+         if (!PlatformHooks.get().allowAsyncTicketUpdates() && isTickThread) {
+             TickThread.ensureTickThread("Cannot asynchronously process ticket updates");

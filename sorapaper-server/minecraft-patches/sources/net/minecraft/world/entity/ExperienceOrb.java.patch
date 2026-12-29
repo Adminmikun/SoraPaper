@@ -1,0 +1,168 @@
+--- a/net/minecraft/world/entity/ExperienceOrb.java
++++ b/net/minecraft/world/entity/ExperienceOrb.java
+@@ -47,6 +_,9 @@
+     public java.util.@Nullable UUID sourceEntityId;
+     public java.util.@Nullable UUID triggerEntityId;
+     public org.bukkit.entity.ExperienceOrb.SpawnReason spawnReason = org.bukkit.entity.ExperienceOrb.SpawnReason.UNKNOWN;
++    // DivineMC / SoraPaper start - Clump experience orbs (GPL-3.0)
++    public java.util.@Nullable Map<Integer, Integer> clumps$clumpedMap;
++    // DivineMC / SoraPaper end - Clump experience orbs
+ 
+     private void loadPaperNBT(ValueInput input) {
+         input.read("Paper.ExpData", net.minecraft.nbt.CompoundTag.CODEC).ifPresent(expData -> {
+@@ -273,6 +_,22 @@
+     }
+ 
+     private static boolean tryMergeToExisting(final ServerLevel level, final Vec3 pos, final int value) {
++        // DivineMC / SoraPaper start - Clump experience orbs (GPL-3.0, zero-stream merge)
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.SAFE_REDUCE_USELESS_PACKETS) {
++            AABB box = AABB.ofSize(pos, 1.0, 1.0, 1.0);
++            int id = level.getRandom().nextInt(ORB_GROUPS_PER_AREA);
++            List<ExperienceOrb> orbs = level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class), box, orbx -> canMerge(orbx, id, value));
++            if (!orbs.isEmpty()) {
++                ExperienceOrb orb = orbs.getFirst();
++                java.util.Map<Integer, Integer> clumped = orb.clumps$getClumpedMap();
++                clumped.merge(value, 1, Integer::sum);
++                orb.clumps$syncFromMap();
++                orb.age = 0;
++                return true;
++            }
++            return false;
++        }
++        // DivineMC / SoraPaper end - Clump experience orbs
+         // Paper - TODO some other event for this kind of merge
+         AABB box = AABB.ofSize(pos, 1.0, 1.0, 1.0);
+         int id = level.getRandom().nextInt(io.papermc.paper.configuration.GlobalConfiguration.get().misc.xpOrbGroupsPerArea.or(ORB_GROUPS_PER_AREA)); // Paper - Configure how many orb groups per area
+@@ -288,11 +_,15 @@
+     }
+ 
+     private boolean canMerge(final ExperienceOrb orb) {
+-        return orb != this && canMerge(orb, this.getId(), this.getValue());
++        return dev.soramc.sorapaper.config.SoraStaticConfig.SAFE_REDUCE_USELESS_PACKETS
++            ? orb.isAlive() && !this.is(orb)
++            : orb != this && canMerge(orb, this.getId(), this.getValue()); // DivineMC / SoraPaper - Clump experience orbs
+     }
+ 
+     private static boolean canMerge(final ExperienceOrb orb, final int id, final int value) {
+-        return !orb.isRemoved() && (orb.getId() - id) % io.papermc.paper.configuration.GlobalConfiguration.get().misc.xpOrbGroupsPerArea.or(ORB_GROUPS_PER_AREA) == 0 && orb.getValue() == value; // Paper - Configure how many orbs will merge together
++        return dev.soramc.sorapaper.config.SoraStaticConfig.SAFE_REDUCE_USELESS_PACKETS
++            ? orb.isAlive()
++            : !orb.isRemoved() && (orb.getId() - id) % io.papermc.paper.configuration.GlobalConfiguration.get().misc.xpOrbGroupsPerArea.or(ORB_GROUPS_PER_AREA) == 0 && orb.getValue() == value; // Paper / DivineMC / SoraPaper
+     }
+ 
+     private void merge(final ExperienceOrb orb) {
+@@ -301,6 +_,18 @@
+             return;
+         }
+         // Paper end - call orb merge event
++        // DivineMC / SoraPaper start - Clump experience orbs (zero-stream merge)
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.SAFE_REDUCE_USELESS_PACKETS) {
++            java.util.Map<Integer, Integer> selfMap = this.clumps$getClumpedMap();
++            for (java.util.Map.Entry<Integer, Integer> entry : orb.clumps$getClumpedMap().entrySet()) {
++                selfMap.merge(entry.getKey(), entry.getValue(), Integer::sum);
++            }
++            this.clumps$syncFromMap();
++            this.age = Math.min(this.age, orb.age);
++            orb.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.MERGE);
++            return;
++        }
++        // DivineMC / SoraPaper end - Clump experience orbs
+         this.count = this.count + orb.count;
+         this.age = Math.min(this.age, orb.age);
+         orb.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.MERGE); // CraftBukkit - add Bukkit remove cause
+@@ -342,6 +_,15 @@
+         output.putInt("Value", this.getValue()); // Paper - save as Integer
+         output.putInt("Count", this.count);
+         this.savePaperNBT(output); // Paper
++        // DivineMC / SoraPaper start - Clump experience orbs
++        if (this.clumps$clumpedMap != null) {
++            net.minecraft.nbt.CompoundTag mapTag = new net.minecraft.nbt.CompoundTag();
++            for (java.util.Map.Entry<Integer, Integer> entry : this.clumps$clumpedMap.entrySet()) {
++                mapTag.putInt(String.valueOf(entry.getKey()), entry.getValue());
++            }
++            output.store("clumpedMap", net.minecraft.nbt.CompoundTag.CODEC, mapTag);
++        }
++        // DivineMC / SoraPaper end - Clump experience orbs
+     }
+ 
+     @Override
+@@ -351,10 +_,51 @@
+         this.setValue(input.getIntOr("Value", 0)); // Paper - load as Integer
+         this.count = input.read("Count", ExtraCodecs.POSITIVE_INT).orElse(1);
+         this.loadPaperNBT(input); // Paper
++        // DivineMC / SoraPaper start - Clump experience orbs
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.SAFE_REDUCE_USELESS_PACKETS) {
++            java.util.Map<Integer, Integer> map = new java.util.HashMap<>();
++            input.read("clumpedMap", net.minecraft.nbt.CompoundTag.CODEC).ifPresentOrElse(clumpedMap -> {
++                for (String key : clumpedMap.keySet()) {
++                    try {
++                        int val = Integer.parseInt(key);
++                        clumpedMap.getInt(key).ifPresent(cnt -> map.put(val, cnt));
++                    } catch (NumberFormatException ignored) {
++                    }
++                }
++            }, () -> map.put(this.getValue(), this.count));
++            this.clumps$clumpedMap = map;
++            this.clumps$syncFromMap();
++        }
++        // DivineMC / SoraPaper end - Clump experience orbs
+     }
+ 
+     @Override
+     public void playerTouch(final Player player) {
++        // DivineMC / SoraPaper start - Clump experience orbs (preserves Paper pickup, cooldown, mending & exp events)
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.SAFE_REDUCE_USELESS_PACKETS && player instanceof ServerPlayer serverPlayer) {
++            if (player.takeXpDelay == 0 && new com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent(serverPlayer.getBukkitEntity(), (org.bukkit.entity.ExperienceOrb) this.getBukkitEntity()).callEvent()) {
++                player.takeXpDelay = org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerXpCooldownEvent(player, 0, org.bukkit.event.player.PlayerExpCooldownChangeEvent.ChangeReason.PICKUP_ORB).getNewCooldown();
++                player.take(this, 1);
++                int toGive = 0;
++                for (java.util.Map.Entry<Integer, Integer> entry : this.clumps$getClumpedMap().entrySet()) {
++                    final int orbVal = entry.getKey();
++                    final int amount = entry.getValue();
++                    for (int i = 0; i < amount; i++) {
++                        int leftOver = this.repairPlayerItems(serverPlayer, orbVal);
++                        if (leftOver > 0) {
++                            toGive += leftOver;
++                        }
++                    }
++                }
++                if (toGive > 0) {
++                    player.giveExperiencePoints(org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerExpChangeEvent(player, this, toGive).getAmount());
++                }
++                this.count = 0;
++                this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.PICKUP);
++            }
++            return;
++        }
++        // DivineMC / SoraPaper end - Clump experience orbs
+         if (player instanceof ServerPlayer serverPlayer) {
+             if (player.takeXpDelay == 0 && new com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent(serverPlayer.getBukkitEntity(), (org.bukkit.entity.ExperienceOrb) this.getBukkitEntity()).callEvent()) { // Paper - PlayerPickupExperienceEvent
+                 player.takeXpDelay = org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerXpCooldownEvent(player, 2, org.bukkit.event.player.PlayerExpCooldownChangeEvent.ChangeReason.PICKUP_ORB).getNewCooldown(); // CraftBukkit - entity.takeXpDelay = 2;
+@@ -371,6 +_,27 @@
+             }
+         }
+     }
++
++    // DivineMC / SoraPaper start - Clump experience orbs helpers
++    public java.util.Map<Integer, Integer> clumps$getClumpedMap() {
++        if (this.clumps$clumpedMap == null) {
++            this.clumps$clumpedMap = new java.util.HashMap<>(4);
++            this.clumps$clumpedMap.put(this.getValue(), Math.max(1, this.count));
++        }
++        return this.clumps$clumpedMap;
++    }
++
++    private void clumps$syncFromMap() {
++        int totalValue = 0;
++        int totalCount = 0;
++        for (java.util.Map.Entry<Integer, Integer> entry : this.clumps$getClumpedMap().entrySet()) {
++            totalValue += entry.getKey() * entry.getValue();
++            totalCount += entry.getValue();
++        }
++        this.count = Math.max(1, totalCount);
++        this.setValue(Math.max(1, totalValue));
++    }
++    // DivineMC / SoraPaper end - Clump experience orbs helpers
+ 
+     private int repairPlayerItems(final ServerPlayer player, final int amount) {
+         Optional<EnchantedItemInUse> selected = EnchantmentHelper.getRandomItemWith(EnchantmentEffectComponents.REPAIR_WITH_XP, player, ItemStack::isDamaged);

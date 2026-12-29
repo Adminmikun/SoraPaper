@@ -1,5 +1,55 @@
 --- a/net/minecraft/server/network/EventLoopGroupHolder.java
 +++ b/net/minecraft/server/network/EventLoopGroupHolder.java
+@@ -56,6 +_,20 @@
+         }
+     };
+     // Paper end - Unix domain socket support
++    // Leaf / SoraPaper start - opt-in io_uring transport (requires native transport + compression=-1)
++    private static final EventLoopGroupHolder IO_URING = new EventLoopGroupHolder("IO_Uring", io.netty.channel.uring.IoUringSocketChannel.class, io.netty.channel.uring.IoUringServerSocketChannel.class) {
++        @Override
++        protected IoHandlerFactory ioHandlerFactory() {
++            return io.netty.channel.uring.IoUringIoHandler.newFactory();
++        }
++    };
++    private static final EventLoopGroupHolder IO_URING_UNIX_DOMAIN = new EventLoopGroupHolder("IO_Uring Unix Domain Socket", io.netty.channel.uring.IoUringDomainSocketChannel.class, io.netty.channel.uring.IoUringServerDomainSocketChannel.class) {
++        @Override
++        protected IoHandlerFactory ioHandlerFactory() {
++            return io.netty.channel.uring.IoUringIoHandler.newFactory();
++        }
++    };
++    // Leaf / SoraPaper end - opt-in io_uring transport
+     private final String type;
+     private final Class<? extends Channel> channelCls;
+     private final Class<? extends ServerChannel> serverChannelCls;
+@@ -67,8 +_,28 @@
+         return remote(null, allowNativeTransport);
+     }
+     public static EventLoopGroupHolder remote(final java.net.@Nullable SocketAddress address, final boolean allowNativeTransport) {
++        // SoraPaper - delegate with server compression threshold when available
++        final net.minecraft.server.MinecraftServer server = net.minecraft.server.MinecraftServer.getServer();
++        return remote(address, allowNativeTransport, server != null ? server.getCompressionThreshold() : -1);
++    }
++    public static EventLoopGroupHolder remote(final java.net.@Nullable SocketAddress address, final boolean allowNativeTransport, final int compressionThreshold) {
+         // Paper end - Unix domain socket support
+         if (allowNativeTransport) {
++            // Leaf / SoraPaper start - opt-in io_uring guarded by compression=-1 fallback to epoll
++            if (dev.soramc.sorapaper.network.NetworkTransportGuard.shouldEnableIoUring(
++                dev.soramc.sorapaper.config.SoraStaticConfig.NETWORK_IO_URING,
++                allowNativeTransport,
++                compressionThreshold,
++                io.netty.channel.uring.IoUring.isAvailable()
++            )) {
++                if (address instanceof io.netty.channel.unix.DomainSocketAddress) {
++                    return IO_URING_UNIX_DOMAIN;
++                } else {
++                    return IO_URING;
++                }
++            }
++            // Leaf / SoraPaper end - opt-in io_uring
++
+             if (KQueue.isAvailable()) {
+                 return KQUEUE;
+             }
 @@ -104,7 +_,10 @@
      protected abstract IoHandlerFactory ioHandlerFactory();
  

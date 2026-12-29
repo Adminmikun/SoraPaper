@@ -1,0 +1,26 @@
+--- a/net/minecraft/world/item/HangingEntityItem.java
++++ b/net/minecraft/world/item/HangingEntityItem.java
+@@ -77,6 +_,23 @@
+                     if (player != null) player.containerMenu.sendAllDataToRemote(); // Paper - Fix inventory desync
+                     return InteractionResult.FAIL;
+                 }
++                // SoraPaper start - Runtime per-chunk draw-call cap (ItemFrame)
++                if (level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
++                    final boolean hasBypass = bukkitPlayer != null && bukkitPlayer.hasPermission(dev.soramc.sorapaper.perf.ChunkDrawCallCaps.BYPASS_PERMISSION);
++                    if (!dev.soramc.sorapaper.perf.ChunkDrawCallCaps.canPlaceOrSpawnEntity(
++                        serverLevel,
++                        blockPos.getX() >> 4,
++                        blockPos.getZ() >> 4,
++                        entity.getType(),
++                        hasBypass,
++                        dev.soramc.sorapaper.perf.ChunkDrawCallCaps.hasForeignPdc(entity),
++                        dev.soramc.sorapaper.config.SoraWorldConfig.forWorld(serverLevel.getWorld().getName()).drawCallLimits()
++                    )) {
++                        if (player != null) player.containerMenu.sendAllDataToRemote();
++                        return InteractionResult.FAIL;
++                    }
++                }
++                // SoraPaper end - Runtime per-chunk draw-call cap
+                 // CraftBukkit end
+                 entity.playPlacementSound();
+                 level.gameEvent(player, GameEvent.ENTITY_PLACE, entity.position());

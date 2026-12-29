@@ -1,0 +1,39 @@
+--- a/src/main/java/org/bukkit/World.java
++++ b/src/main/java/org/bukkit/World.java
+@@ -4660,6 +_,36 @@
+     @NotNull
+     public Collection<GeneratedStructure> getStructures(int x, int z, @NotNull Structure structure);
+ 
++    // SoraPaper / Fish start - Adaptive Scaler & Parallel World Ticking telemetry API
++    /**
++     * Returns the current low-priority entity tracking range multiplier applied to this world by
++     * SoraPaper's Adaptive MSPT Scaler ({@code 1.0} when unscaled).
++     *
++     * @return effective tracking range multiplier in {@code (0.0, 1.0]}
++     */
++    default double getEffectiveTrackingMultiplier() {
++        return 1.0;
++    }
++
++    /**
++     * Get a sample of this world's last tick times in nanoseconds.
++     *
++     * @return a sample of this world's last tick times (in nanoseconds)
++     */
++    default long @NotNull [] getTickTimes() {
++        return new long[0];
++    }
++
++    /**
++     * Get this world's average tick time in milliseconds.
++     *
++     * @return this world's local average tick time (in milliseconds)
++     */
++    default double getAverageTickTime() {
++        return 0.0;
++    }
++    // SoraPaper / Fish end
++
+     /**
+      * Represents various map environment types that a world may be
+      */

@@ -1,0 +1,29 @@
+--- a/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
++++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftEntity.java
+@@ -771,7 +_,7 @@
+         ChunkMap.TrackedEntity entityTracker = world.getChunkSource().chunkMap.entityMap.get(this.getEntityId());
+ 
+         if (entityTracker != null) {
+-            for (ServerPlayerConnection connection : entityTracker.seenBy) {
++            for (ServerPlayerConnection connection : entityTracker.seenBy()) { // Leaf - Multithreaded tracker
+                 players.add(connection.getPlayer().getBukkitEntity());
+             }
+         }
+@@ -1106,7 +_,7 @@
+             return;
+         }
+ 
+-        for (final ServerPlayerConnection connection : entityTracker.seenBy) {
++        for (final ServerPlayerConnection connection : entityTracker.seenBy()) { // Leaf - Multithreaded tracker
+             this.getHandle().resendPossiblyDesyncedEntityData(connection.getPlayer());
+         }
+     }
+@@ -1252,7 +_,7 @@
+         }
+ 
+         Set<org.bukkit.entity.Player> set = new java.util.HashSet<>(tracker.seenBy.size());
+-        for (net.minecraft.server.network.ServerPlayerConnection connection : tracker.seenBy) {
++        for (net.minecraft.server.network.ServerPlayerConnection connection : tracker.seenBy()) { // Leaf - Multithreaded tracker
+             set.add(connection.getPlayer().getBukkitEntity().getPlayer());
+         }
+         return set;

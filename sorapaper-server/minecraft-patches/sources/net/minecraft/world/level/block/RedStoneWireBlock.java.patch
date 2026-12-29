@@ -1,0 +1,94 @@
+--- a/net/minecraft/world/level/block/RedStoneWireBlock.java
++++ b/net/minecraft/world/level/block/RedStoneWireBlock.java
+@@ -66,6 +_,7 @@
+     private final BlockState crossState;
+     private final RedstoneWireEvaluator evaluator = new DefaultRedstoneWireEvaluator(this);
+     public boolean shouldSignal = true;
++    private final ThreadLocal<Boolean> shouldSignalTL = ThreadLocal.withInitial(() -> true); // Leaf - SparklyPaper - parallel world ticking
+ 
+     @Override
+     public MapCodec<RedStoneWireBlock> codec() {
+@@ -287,7 +_,13 @@
+             if (orientation != null) {
+                 source = pos.relative(orientation.getFront().getOpposite());
+             }
+-            turbo.updateSurroundingRedstone(worldIn, pos, state, source);
++            // Leaf start - SparklyPaper - parallel world ticking
++            if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++                worldIn.turbo.updateSurroundingRedstone(worldIn, pos, state, source);
++            } else {
++                turbo.updateSurroundingRedstone(worldIn, pos, state, source);
++            }
++            // Leaf end - parallel world ticking
+             return;
+         }
+         updatePowerStrength(worldIn, pos, state, orientation, blockAdded);
+@@ -311,7 +_,13 @@
+                 // [Space Walker] suppress shape updates and emit those manually to
+                 // bypass the new neighbor update stack.
+                 if (level.setBlock(pos, state, Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_CLIENTS)) {
+-                    turbo.updateNeighborShapes(level, pos, state);
++                    // Leaf start - SparklyPaper - parallel world ticking
++                    if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++                        level.turbo.updateNeighborShapes(level, pos, state);
++                    } else {
++                        turbo.updateNeighborShapes(level, pos, state);
++                    }
++                    // Leaf end - SparklyPaper - parallel world ticking
+                 }
+             }
+         }
+@@ -334,10 +_,19 @@
+     }
+ 
+     public int getBlockSignal(final Level level, final BlockPos pos) {
+-        this.shouldSignal = false;
+-        int blockSignal = level.getBestNeighborSignal(pos);
+-        this.shouldSignal = true;
+-        return blockSignal;
++        // Leaf start - SparklyPaper - parallel world ticking
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            this.shouldSignalTL.set(false);
++            int blockSignal = level.getBestNeighborSignal(pos);
++            this.shouldSignalTL.set(true);
++            return blockSignal;
++        } else {
++            this.shouldSignal = false;
++            int blockSignal = level.getBestNeighborSignal(pos);
++            this.shouldSignal = true;
++            return blockSignal;
++        }
++        // Leaf end - SparklyPaper - parallel world ticking
+     }
+ 
+     private void checkCornerChangeAt(final Level level, final BlockPos pos) {
+@@ -430,12 +_,18 @@
+ 
+     @Override
+     protected int getDirectSignal(final BlockState state, final BlockGetter level, final BlockPos pos, final Direction direction) {
+-        return !this.shouldSignal ? Redstone.SIGNAL_MIN : state.getSignal(level, pos, direction);
++        // Leaf start - SparklyPaper - parallel world ticking
++        boolean signal = dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING ? this.shouldSignalTL.get() : this.shouldSignal;
++        return !signal ? Redstone.SIGNAL_MIN : state.getSignal(level, pos, direction);
++        // Leaf end - SparklyPaper - parallel world ticking
+     }
+ 
+     @Override
+     protected int getSignal(final BlockState state, final BlockGetter level, final BlockPos pos, final Direction direction) {
+-        if (this.shouldSignal && direction != Direction.DOWN) {
++        // Leaf start - SparklyPaper - parallel world ticking
++        final boolean signal = dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING ? this.shouldSignalTL.get() : this.shouldSignal;
++        if (signal && direction != Direction.DOWN) {
++            // Leaf end - SparklyPaper - parallel world ticking
+             int power = this.ownSignal(state, level, pos);
+             if (power == 0) {
+                 return Redstone.SIGNAL_MIN;
+@@ -472,7 +_,7 @@
+ 
+     @Override
+     protected boolean isSignalSource(final BlockState state) {
+-        return this.shouldSignal;
++        return dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING ? this.shouldSignalTL.get() : this.shouldSignal; // Leaf - SparklyPaper - parallel world ticking
+     }
+ 
+     public static int getColorForPower(final int power) {

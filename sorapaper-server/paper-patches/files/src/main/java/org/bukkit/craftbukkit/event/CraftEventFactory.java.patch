@@ -1,0 +1,49 @@
+--- a/src/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
++++ b/src/main/java/org/bukkit/craftbukkit/event/CraftEventFactory.java
+@@ -932,6 +_,34 @@
+     }
+ 
+     public static BlockPos sourceBlockOverride = null; // SPIGOT-7068: Add source block override, not the most elegant way but better than passing down a BlockPos up to five methods deep.
++    private static final ThreadLocal<BlockPos> SOURCE_BLOCK_OVERRIDE_RT = new ThreadLocal<>(); // Leaf - SparklyPaper - parallel world ticking (this is from Folia, fixes concurrency bugs with sculk catalysts)
++
++    // Leaf start - SparklyPaper - parallel world ticking
++    // refer to original field in case plugins attempt to modify it
++    public static BlockPos getSourceBlockOverrideRT() {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            final BlockPos sourceBlockOverrideRTCopy = SOURCE_BLOCK_OVERRIDE_RT.get();
++            if (sourceBlockOverrideRTCopy != null) return sourceBlockOverrideRTCopy;
++            synchronized (CraftEventFactory.class) {
++                return sourceBlockOverride;
++            }
++        } else {
++            return sourceBlockOverride;
++        }
++    }
++
++    // update original field in case plugins attempt to access it
++    public static void setSourceBlockOverrideRT(BlockPos value) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            SOURCE_BLOCK_OVERRIDE_RT.set(value);
++            synchronized (CraftEventFactory.class) {
++                sourceBlockOverride = value;
++            }
++        } else {
++            sourceBlockOverride = value;
++        }
++    }
++    // Leaf end - SparklyPaper - parallel world ticking
+ 
+     public static boolean handleBlockSpreadEvent(LevelAccessor level, BlockPos source, BlockPos target, net.minecraft.world.level.block.state.BlockState state, @net.minecraft.world.level.block.Block.UpdateFlags int flags) {
+         return handleBlockSpreadEvent(level, source, target, state, flags, false);
+@@ -947,7 +_,10 @@
+         CraftBlockState snapshot = CraftBlockStates.getBlockState(level, target);
+         snapshot.setBlock(state);
+ 
+-        BlockSpreadEvent event = new BlockSpreadEvent(snapshot.getBlock(), CraftBlock.at(level, CraftEventFactory.sourceBlockOverride != null ? CraftEventFactory.sourceBlockOverride : source), snapshot);
++        // Leaf start - SparklyPaper parallel world ticking
++        final BlockPos sourceBlockOverrideRTSnap = getSourceBlockOverrideRT();
++        BlockSpreadEvent event = new BlockSpreadEvent(snapshot.getBlock(), CraftBlock.at(level, sourceBlockOverrideRTSnap != null ? sourceBlockOverrideRTSnap : source), snapshot);
++        // Leaf end - SparklyPaper parallel world ticking
+         if (event.callEvent()) {
+             boolean result = snapshot.place(flags);
+             return !checkSetResult || result;

@@ -1,0 +1,18 @@
+--- a/src/main/java/org/bukkit/Server.java
++++ b/src/main/java/org/bukkit/Server.java
+@@ -2774,4 +_,15 @@
+      */
+     void allowPausing(@NotNull org.bukkit.plugin.Plugin plugin, boolean value);
+     // Paper end - API to check if the server is sleeping
++
++    // SoraPaper / Fish start - Parallel World Ticking API
++    /**
++     * Returns whether Parallel World Ticking is enabled on this server.
++     *
++     * @return {@code true} if Parallel World Ticking is enabled
++     */
++    default boolean isParallelWorldTickingEnabled() {
++        return false;
++    }
++    // SoraPaper / Fish end
+ }

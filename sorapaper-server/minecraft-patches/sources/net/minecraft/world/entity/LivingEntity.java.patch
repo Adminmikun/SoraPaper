@@ -18,6 +18,33 @@
              EnchantmentHelper.tickEffects(serverLevel, this);
          }
  
+@@ -993,6 +_,13 @@
+         }
+     }
+ 
++    // Leaf start - Multithreaded tracker
++    @Override
++    public boolean leaf$wantUpdateData() {
++        return effectsDirty;
++    }
++    // Leaf end - Multithreaded tracker
++
+     private void updateDirtyEffects() {
+         if (this.effectsDirty) {
+             this.updateInvisibilityStatus();
+@@ -2899,6 +_,12 @@
+         return this.equipment.get(slot);
+     }
+ 
++    // Leaf start - Multithreaded tracker
++    public boolean hasItemInSlots() {
++        return !this.equipment.isEmpty();
++    }
++    // Leaf end - Multithreaded tracker
++
+     public void setItemSlot(final EquipmentSlot slot, final ItemStack itemStack) {
+         // Paper start
+         this.setItemSlot(slot, itemStack, false);
 @@ -3562,6 +_,7 @@
      public void detectEquipmentUpdates() {
          Map<EquipmentSlot, ItemStack> changedItems = this.collectEquipmentChanges(this.lastEquipmentItems);

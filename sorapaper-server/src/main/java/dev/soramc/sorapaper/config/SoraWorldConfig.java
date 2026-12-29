@@ -12,10 +12,18 @@ public final class SoraWorldConfig {
 
     private final String worldName;
     private volatile WorldSnapshot snapshot;
+    private volatile dev.soramc.sorapaper.perf.TrackingRangeSplit.Ranges trackingRanges;
+    private volatile dev.soramc.sorapaper.perf.ChunkDrawCallCaps.Limits drawCallLimits;
 
     private SoraWorldConfig(final String worldName) {
         this.worldName = worldName;
-        this.snapshot = buildSnapshot(worldName, SoraRuntimeConfig.get());
+        applySnapshot(buildSnapshot(worldName, SoraRuntimeConfig.get()));
+    }
+
+    private void applySnapshot(final WorldSnapshot next) {
+        this.snapshot = next;
+        this.trackingRanges = dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.buildTrackingRanges(next);
+        this.drawCallLimits = dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.buildDrawCallLimits(next);
     }
 
     public static SoraWorldConfig forWorld(final String worldName) {
@@ -26,7 +34,7 @@ public final class SoraWorldConfig {
     public static void reloadAll() {
         SoraRuntimeConfig.Snapshot global = SoraRuntimeConfig.get();
         for (SoraWorldConfig cfg : WORLD_CACHE.values()) {
-            cfg.snapshot = buildSnapshot(cfg.worldName, global);
+            cfg.applySnapshot(buildSnapshot(cfg.worldName, global));
         }
     }
 
@@ -40,6 +48,14 @@ public final class SoraWorldConfig {
 
     public WorldSnapshot get() {
         return this.snapshot;
+    }
+
+    public dev.soramc.sorapaper.perf.TrackingRangeSplit.Ranges trackingRanges() {
+        return this.trackingRanges;
+    }
+
+    public dev.soramc.sorapaper.perf.ChunkDrawCallCaps.Limits drawCallLimits() {
+        return this.drawCallLimits;
     }
 
     // Direct convenience accessors for hot callers

@@ -1,0 +1,37 @@
+--- a/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
++++ b/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
+@@ -104,11 +_,13 @@
+                 Vec3 teleportPos = this.oldPosition();
+                 if (owner instanceof ServerPlayer player) {
+                     if (player.connection.isAcceptingMessages()) {
++                        // Leaf start - SparklyPaper - parallel world ticking - handling for pearl teleportation cross-dimension
++                        java.util.function.Consumer<ServerPlayer> teleportPlayerCrossDimensionTask = taskPlayer -> {
+                         // CraftBukkit start
+                         // Store pre teleportation position as the teleport has been moved up.
+                         final double preTeleportX = player.getX(), preTeleportY = player.getY(), preTeleportZ = player.getZ();
+                         final float preTeleportYRot = player.getYRot(), preTeleportXRot = player.getXRot();
+-                        ServerPlayer newOwner = player.teleport(new TeleportTransition(
++                        ServerPlayer newOwner = taskPlayer.teleport(new TeleportTransition(
+                             level, teleportPos, Vec3.ZERO, 0.0F, 0.0F, Relative.union(Relative.ROTATION, Relative.DELTA), TeleportTransition.DO_NOTHING).withCause(org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.ENDER_PEARL));
+                         if (newOwner == null) {
+                             this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.HIT);
+@@ -137,10 +_,18 @@
+                         if (newOwner != null) {
+                             newOwner.resetFallDistance();
+                             newOwner.resetCurrentImpulseContext();
+-                            newOwner.hurtServer(player.level(), this.damageSources().enderPearl().eventEntityDamager(this), 5.0F); // CraftBukkit // Paper - fix DamageSource API
++                            newOwner.hurtServer(taskPlayer.level(), this.damageSources().enderPearl().eventEntityDamager(this), 5.0F); // CraftBukkit // Paper - fix DamageSource API // Leaf - SparklyPaper - parallel world ticking
+                         }
+ 
+                         this.playSound(level, teleportPos);
++                        };
++                        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++                            player.getBukkitEntity().taskScheduler.schedule(teleportPlayerCrossDimensionTask, entity -> {
++                            }, 0);
++                        } else {
++                            teleportPlayerCrossDimensionTask.accept(player);
++                        }
++                        // Leaf end - SparklyPaper - parallel world ticking - handling for pearl teleportation cross-dimension
+                     }
+                 } else {
+                     Entity newOwner = owner.teleport(

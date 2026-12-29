@@ -32,6 +32,106 @@
      private final VecDeltaCodec packetPositionCodec = new VecDeltaCodec();
      public boolean needsSync;
      public boolean syncPosition;
+@@ -853,6 +_,11 @@
+         }
+     }
+ 
++    // Leaf start - Multithreaded tracker
++    public boolean leaf$wantUpdateData() {
++        return false;
++    }
++    // Leaf end - Multithreaded tracker
+     public void updateDataBeforeSync() {
+     }
+ 
+@@ -3586,13 +_,7 @@
+                     ProfilerFiller profiler = Profiler.get();
+                     profiler.push("portal");
+                     this.setPortalCooldown();
+-                    TeleportTransition teleportTransition = this.portalProcess.getPortalDestination(level, this);
+-                    if (teleportTransition != null) {
+-                        ServerLevel newLevel = teleportTransition.newLevel();
+-                        if (level.isAllowedToEnterPortal(newLevel) && (newLevel.dimension() == level.dimension() || this.canTeleport(level, newLevel))) {
+-                            this.teleport(teleportTransition);
+-                        }
+-                    }
++                    handleTeleport(level); // Leaf - SparklyPaper - parallel world ticking
+ 
+                     profiler.pop();
+                 } else if (this.portalProcess.hasExpired()) {
+@@ -3602,6 +_,55 @@
+         }
+     }
+ 
++    // Leaf start - SparklyPaper - parallel world ticking - mark pending teleport to prevent clearing portal process
++    private void handleTeleport(final ServerLevel level) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            pwt$handleTeleport(level);
++        } else {
++            TeleportTransition teleportTransition = this.portalProcess.getPortalDestination(level, this);
++            if (teleportTransition != null) {
++                ServerLevel newLevel = teleportTransition.newLevel();
++                if (level.isAllowedToEnterPortal(newLevel) && (newLevel.dimension() == level.dimension() || this.canTeleport(level, newLevel))) {
++                    this.teleport(teleportTransition);
++                }
++            }
++        }
++    }
++
++    private void pwt$handleTeleport(final ServerLevel level) {
++        java.util.function.Consumer<Entity> portalEntityTask = entity -> {
++            assert entity.portalProcess != null;
++            // Fix NPE when portalProcess becomes null before task execution
++            // Portal process was likely nulled out (e.g., expired) between scheduling and execution.
++            if (entity.portalProcess == null) {
++                return;
++            }
++
++            if (entity.portalProcess.isParallelCancelledByPlugin()) {
++                entity.portalProcess = null;
++                return;
++            }
++
++            TeleportTransition portalDestination = entity.portalProcess.getPortalDestination(level, entity);
++            if (portalDestination != null) {
++                ServerLevel newLevel = portalDestination.newLevel();
++                if (level.isAllowedToEnterPortal(newLevel) && (newLevel.dimension() == level.dimension() || this.canTeleport(level, newLevel))
++                ) {
++                    entity.teleport(portalDestination);
++                }
++            }
++            // Add another null check here just in case teleport() somehow nulled it (defensive)
++            if (entity.portalProcess != null) {
++                entity.portalProcess.confirmParallelAsHandled();
++            }
++        };
++
++        this.portalProcess.setParallelAsScheduled();
++        this.getBukkitEntity().taskScheduler.schedule(portalEntityTask, entity -> {
++        }, 0);
++    }
++    // Leaf start - SparklyPaper - parallel world ticking - mark pending teleport to prevent clearing portal process
++
+     public int getDimensionChangingDelay() {
+         Entity firstPassenger = this.getFirstPassenger();
+         return firstPassenger instanceof ServerPlayer ? firstPassenger.getDimensionChangingDelay() : 300;
+@@ -3796,7 +_,7 @@
+             }
+             return;
+         }
+-        this.entityData.set(DATA_AIR_SUPPLY_ID, event.getAmount());
++        this.entityData.set(DATA_AIR_SUPPLY_ID, event.getAmount(), this.getMaxAirSupply()); // Slice - packet obfuscation and reduction
+         // CraftBukkit end
+     }
+ 
+@@ -4177,6 +_,7 @@
+     }
+ 
+     private @Nullable Entity teleportCrossDimension(final ServerLevel oldLevel, final ServerLevel newLevel, final TeleportTransition transition) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(newLevel, "Cannot teleport entity to another world off-main, from world[" + oldLevel.getWorld().getName() + "] to world[" + newLevel.getWorld().getName() + "]"); // Leaf - SparklyPaper - parallel world ticking (additional concurrency issues logs)
+         List<Entity> oldPassengers = this.getPassengers();
+         List<Entity> newPassengers = new ArrayList<>(oldPassengers.size());
+         this.ejectPassengers();
 @@ -5084,6 +_,19 @@
              this.setBoundingBox(this.makeBoundingBox());
          }

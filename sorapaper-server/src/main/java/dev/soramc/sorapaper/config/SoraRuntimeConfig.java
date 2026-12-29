@@ -68,6 +68,10 @@ public final class SoraRuntimeConfig {
 
     private static volatile Snapshot current = loadSnapshot();
 
+    static {
+        dev.soramc.sorapaper.network.BedrockDetector.configure(current.bedrockUuidPrefix());
+    }
+
     private SoraRuntimeConfig() {
     }
 
@@ -76,7 +80,10 @@ public final class SoraRuntimeConfig {
     }
 
     public static void reloadFromBootstrap() {
-        current = loadSnapshot();
+        final Snapshot reloaded = loadSnapshot();
+        current = reloaded;
+        dev.soramc.sorapaper.network.BedrockDetector.configure(reloaded.bedrockUuidPrefix());
+        dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.reloadFromConfig(reloaded);
     }
 
     /**

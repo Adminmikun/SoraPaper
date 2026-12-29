@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/player/Player.java
++++ b/net/minecraft/world/entity/player/Player.java
+@@ -543,7 +_,7 @@
+ 
+     public void increaseScore(final int amount) {
+         int score = this.getScore();
+-        this.entityData.set(DATA_SCORE_ID, score + amount);
++        this.entityData.set(DATA_SCORE_ID, score + amount, 0); // Slice - packet obfuscation and reduction
+     }
+ 
+     public void startAutoSpinAttack(final int activationTicks, final float dmg, final ItemStack itemStackUsed) {

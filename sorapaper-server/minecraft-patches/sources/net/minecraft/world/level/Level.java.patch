@@ -18,9 +18,13 @@
      @Deprecated
      private final RandomSource soundSeedGenerator = RandomSource.createThreadSafe();
      private final Holder<DimensionType> dimensionTypeRegistration;
-@@ -175,6 +_,9 @@
+@@ -173,8 +_,13 @@
+     // Paper end - add paper world config
+ 
      public static @Nullable BlockPos lastPhysicsProblem; // Spigot
++    public final io.papermc.paper.redstone.RedstoneWireTurbo turbo; // Leaf - SparklyPaper - parallel world ticking - moved to world
      public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.HashMap<>(); // Paper - Optimize explosions
++    public final me.samsuik.sakura.entity.FallingBlockColumnLimits fallingBlockColumnLimits = new me.samsuik.sakura.entity.FallingBlockColumnLimits(); // Sakura - limit instant block falling
      public java.util.ArrayDeque<net.minecraft.world.level.block.RedstoneTorchBlock.Toggle> redstoneUpdateInfos; // Paper - Faster redstone torch rapid clock removal; Move from Map in BlockRedstoneTorch to here
 +    public final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = dev.soramc.sorapaper.config.SoraStaticConfig.FASTER_RANDOM
 +        ? new org.dreeam.leaf.util.math.random.FasterRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed())
@@ -28,6 +32,14 @@
  
      public CraftWorld getWorld() {
          return this.world;
+@@ -875,6 +_,7 @@
+         this.damageSources = new DamageSources(registryAccess);
+         this.entityLookup = new ca.spottedleaf.moonrise.patches.chunk_system.level.entity.dfl.DefaultEntityLookup(this); // Paper - rewrite chunk system
+         this.chunkPacketBlockController = this.paperConfig().anticheat.antiXray.enabled ? new io.papermc.paper.antixray.ChunkPacketBlockControllerAntiXray(this, executor) : io.papermc.paper.antixray.ChunkPacketBlockController.NO_OPERATION_INSTANCE; // Paper - Anti-Xray
++        this.turbo = dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING ? new io.papermc.paper.redstone.RedstoneWireTurbo((net.minecraft.world.level.block.RedStoneWireBlock) net.minecraft.world.level.block.Blocks.REDSTONE_WIRE) : null; // Leaf - SparklyPaper - parallel world ticking
+     }
+ 
+     public int getNextEntityId() {
 @@ -900,17 +_,19 @@
          for (int i = 0, len = entities.size(); i < len; ++i) {
              Entity entity = entities.get(i);
@@ -53,7 +65,15 @@
  
              if (net.minecraft.world.phys.shapes.Shapes.joinIsNotEmpty(shape, net.minecraft.world.phys.shapes.Shapes.create(entity.getBoundingBox()), net.minecraft.world.phys.shapes.BooleanOp.AND)) {
                  return false;
-@@ -1495,25 +_,40 @@
+@@ -1054,6 +_,7 @@
+ 
+     @Override
+     public boolean setBlock(final BlockPos pos, final BlockState blockState, final @Block.UpdateFlags int updateFlags, final int updateLimit) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, pos, "Updating block asynchronously"); // Leaf - SparklyPaper - parallel world ticking (additional concurrency issues logs)
+         // CraftBukkit start - tree generation
+         if (this.captureTreeGeneration) {
+             // Paper start - Protect Bedrock and End Portal/Frames from being destroyed
+@@ -1495,25 +_,43 @@
          boolean tickBlockEntities = this.tickRateManager().runsNormally();
  
          int tickedEntities = 0; // Paper - rewrite chunk system
@@ -86,7 +106,11 @@
 +                // SoraPaper end
                  ticker.tick();
                  // Paper start - rewrite chunk system
-                 if ((++tickedEntities & 7) == 0) {
+-                if ((++tickedEntities & 7) == 0) {
++                // Leaf start - SparklyPaper - parallel world ticking
++                ++tickedEntities;
++                if (!dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING && (tickedEntities & 7) == 0) {
++                    // Leaf end - SparklyPaper - parallel world ticking
                      ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)(Level)(Object)this).moonrise$midTickTasks();
                  }
                  // Paper end - rewrite chunk system
@@ -99,7 +123,39 @@
          this.tickingBlockEntities = false;
      }
  
-@@ -2202,4 +_,18 @@
+@@ -1528,6 +_,7 @@
+             entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
+             // Paper end - Prevent block entity and entity crashes
+         }
++        if (!dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) // Leaf - SparklyPaper - parallel world ticking
+         this.moonrise$midTickTasks(); // Paper - rewrite chunk system
+     }
+ 
+@@ -1679,6 +_,7 @@
+ 
+     @Override
+     public @Nullable BlockEntity getBlockEntity(final BlockPos pos) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThreadOrAsyncThread((ServerLevel) this, "Cannot read world asynchronously"); // Leaf - SparklyPaper - parallel world ticking
+         // Paper start - Perf: Optimize capturedTileEntities lookup
+         net.minecraft.world.level.block.entity.BlockEntity blockEntity;
+         if (!this.capturedBlockEntities.isEmpty() && (blockEntity = this.capturedBlockEntities.get(pos)) != null) {
+@@ -1695,6 +_,7 @@
+     }
+ 
+     public void setBlockEntity(final BlockEntity blockEntity) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread((ServerLevel) this, "Cannot modify world asynchronously"); // Leaf - SparklyPaper - parallel world ticking
+         BlockPos pos = blockEntity.getBlockPos();
+         if (this.isInValidBounds(pos)) {
+             // CraftBukkit start
+@@ -1767,6 +_,7 @@
+ 
+     @Override
+     public List<Entity> getEntities(final @Nullable Entity except, final AABB bb, final Predicate<? super Entity> selector) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this, bb, "Cannot getEntities asynchronously"); // Leaf - SparklyPaper - parallel world ticking (additional concurrency issues logs)
+         Profiler.get().incrementCounter("getEntities");
+         // Paper start - rewrite chunk system
+         final List<Entity> ret = new java.util.ArrayList<>();
+@@ -2202,4 +_,23 @@
          return this.moonrise$getEntityLookup().getEntityCount(); // Paper - rewrite chunk system
      }
      // Paper end - allow patching this logic
@@ -107,7 +163,12 @@
 +    // Leaves start - Lithium Sleeping Block Entity
 +    public @Nullable BlockEntity lithium$getLoadedExistingBlockEntity(final BlockPos pos) {
 +        if (!this.isOutsideBuildHeight(pos)) {
-+            if (this.isClientSide || Thread.currentThread() == this.thread || ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
++            final boolean onOwningThread = this.isClientSide
++                || Thread.currentThread() == this.thread
++                || (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING && this instanceof net.minecraft.server.level.ServerLevel serverLevel
++                    ? ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(serverLevel)
++                    : ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()); // SoraPaper - PWT-safe thread ownership check
++            if (onOwningThread) {
 +                ChunkAccess chunk = this.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()), ChunkStatus.FULL, false);
 +                if (chunk != null) {
 +                    return chunk.getBlockEntity(pos);

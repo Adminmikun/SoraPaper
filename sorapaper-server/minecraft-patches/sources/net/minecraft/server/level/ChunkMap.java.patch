@@ -8,7 +8,198 @@
          return player.mobCounts[mobCategory.ordinal()] + player.mobBackoffCounts[mobCategory.ordinal()]; // Paper - per player mob count backoff
      }
      // Paper end - Optional per player mob spawns
-@@ -1402,7 +_,7 @@
+@@ -1084,6 +_,12 @@
+     // Paper end - optimise entity tracker
+ 
+     protected void tick() {
++        // Leaf start - Multithreaded tracker
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) {
++            this.level.leaf$asyncTracker.tick(this.level, this.trackerEntities);
++            return;
++        }
++        // Leaf end - Multithreaded tracker
+         // Paper start - optimise entity tracker
+         if (true) {
+             this.newTrackerTick();
+@@ -1234,12 +_,61 @@
+         private final Entity entity;
+         private final int range;
+         private SectionPos lastSectionPos;
+-        public final Set<ServerPlayerConnection> seenBy = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>(); // Paper - Perf: optimise map impl
++        // Leaf start - Multithreaded tracker
++        public static final ServerPlayerConnection[] EMPTY_OBJECT_ARRAY = new ServerPlayerConnection[0];
++
++        private class SeenBySet extends it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<ServerPlayerConnection> {
++            @Override
++            public boolean add(final ServerPlayerConnection serverPlayerConnection) {
++                if (super.add(serverPlayerConnection)) {
++                    // for plugin compatibility
++                    TrackedEntity.this.seenByUpdated = true;
++                    return true;
++                } else {
++                    return false;
++                }
++            }
++
++            @Override
++            public boolean remove(final Object k) {
++                if (super.remove(k)) {
++                    // for plugin compatibility
++                    TrackedEntity.this.seenByUpdated = true;
++                    return true;
++                } else {
++                    return false;
++                }
++            }
++
++            @Override
++            public void clear() {
++                TrackedEntity.this.seenByUpdated = true;
++                super.clear();
++            }
++        }
++
++        public final Set<ServerPlayerConnection> seenBy = dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER ? it.unimi.dsi.fastutil.objects.ReferenceSets.synchronize(new SeenBySet()) : new SeenBySet(); // Paper - Perf: optimise map impl
++        private volatile boolean seenByUpdated = false;
++        private volatile ServerPlayerConnection[] seenByArray = EMPTY_OBJECT_ARRAY;
++        // Used for iteration, copy on updated
++        public ServerPlayerConnection[] seenBy() {
++            if (!seenByUpdated) {
++                return seenByArray;
++            } else {
++                return seenBy.toArray(EMPTY_OBJECT_ARRAY);
++            }
++        }
++        public void seenByUpdated() {
++            this.seenByArray = this.seenBy.toArray(EMPTY_OBJECT_ARRAY);
++            seenByUpdated = false;
++        }
++        // Leaf end - Multithreaded tracker
+ 
+         // Paper start - optimise entity tracker
+         private long lastChunkUpdate = -1L;
+         private ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk lastTrackedChunk;
+ 
++        // Leaf - Multithreaded tracker - diff on change
+         @Override
+         public final void moonrise$tick(final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk) {
+             if (chunk == null) {
+@@ -1249,6 +_,7 @@
+ 
+             final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players = chunk.getPlayers(ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.VIEW_DISTANCE);
+ 
++            // Leaf - Multithreaded tracker - diff on change
+             if (players == null) {
+                 this.moonrise$clearPlayers();
+                 return;
+@@ -1261,27 +_,35 @@
+             this.lastTrackedChunk = chunk;
+ 
+             final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
+-
+-            for (int i = 0, len = players.size(); i < len; ++i) {
++            // Leaf start - Multithreaded tracker
++            final int playersLength = Math.min(playersRaw.length, players.size());
++            boolean updated = false;
++            for (int i = 0; i < playersLength; ++i) {
+                 final ServerPlayer player = playersRaw[i];
+-                this.updatePlayer(player);
++                updated |= this.updatePlayerMulti(player);
+             }
++            if (updated) seenByUpdated();
++            // Leaf end - Multithreaded tracker
+ 
+             if (lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk) {
+                 // need to purge any players possible not in the chunk list
+-                for (final ServerPlayerConnection conn : new java.util.ArrayList<>(this.seenBy)) {
++                // Leaf start - Multithreaded tracker
++                boolean removed = false;
++                for (final ServerPlayerConnection conn : this.seenBy()) {
+                     final ServerPlayer player = conn.getPlayer();
+                     if (!players.contains(player)) {
+-                        this.removePlayer(player);
++                        removed |= this.removePlayerMulti(player);
+                     }
+                 }
++                if (removed) this.seenByUpdated();
++                // Leaf end - Multithreaded tracker
+             }
+         }
+ 
+         @Override
+         public final void moonrise$removeNonTickThreadPlayers() {
+             boolean foundToRemove = false;
+-            for (final ServerPlayerConnection conn : this.seenBy) {
++            for (final ServerPlayerConnection conn : this.seenBy()) { // Leaf - Multithreaded tracker
+                 if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(conn.getPlayer())) {
+                     foundToRemove = true;
+                     break;
+@@ -1292,12 +_,13 @@
+                 return;
+             }
+ 
+-            for (final ServerPlayerConnection conn : new java.util.ArrayList<>(this.seenBy)) {
++            for (final ServerPlayerConnection conn : this.seenBy()) { // Leaf - Multithreaded tracker
+                 ServerPlayer player = conn.getPlayer();
+                 if (!ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(player)) {
+-                    this.removePlayer(player);
++                    this.removePlayerMulti(player); // Leaf - Multithreaded tracker
+                 }
+             }
++            this.seenByUpdated(); // Leaf - Multithreaded tracker
+         }
+ 
+         @Override
+@@ -1307,10 +_,11 @@
+             if (this.seenBy.isEmpty()) {
+                 return;
+             }
+-            for (final ServerPlayerConnection conn : new java.util.ArrayList<>(this.seenBy)) {
++            for (final ServerPlayerConnection conn : this.seenBy()) { // Leaf - Multithreaded tracker
+                 ServerPlayer player = conn.getPlayer();
+-                this.removePlayer(player);
++                this.removePlayerMulti(player); // Leaf - Multithreaded tracker
+             }
++            this.seenByUpdated(); // Leaf - Multithreaded tracker
+         }
+ 
+         @Override
+@@ -1338,7 +_,7 @@
+ 
+         @Override
+         public void sendToTrackingPlayers(final Packet<? super ClientGamePacketListener> packet) {
+-            for (ServerPlayerConnection connection : this.seenBy) {
++            for (ServerPlayerConnection connection : this.seenBy()) { // Leaf - petal - Multithreaded tracker
+                 connection.send(packet);
+             }
+         }
+@@ -1353,7 +_,7 @@
+ 
+         @Override
+         public void sendToTrackingPlayersFiltered(final Packet<? super ClientGamePacketListener> packet, final Predicate<ServerPlayer> targetPredicate) {
+-            for (ServerPlayerConnection connection : this.seenBy) {
++            for (ServerPlayerConnection connection : this.seenBy()) { // Leaf - petal - Multithreaded tracker
+                 if (targetPredicate.test(connection.getPlayer())) {
+                     connection.send(packet);
+                 }
+@@ -1361,7 +_,7 @@
+         }
+ 
+         public void broadcastRemoved() {
+-            for (ServerPlayerConnection connection : this.seenBy) {
++            for (ServerPlayerConnection connection : this.seenBy()) { // Leaf - petal - Multithreaded tracker
+                 this.serverEntity.removePairing(connection.getPlayer());
+             }
+         }
+@@ -1370,6 +_,7 @@
+             org.spigotmc.AsyncCatcher.catchOp("player tracker clear"); // Spigot
+             if (this.seenBy.remove(player.connection)) {
+                 this.serverEntity.removePairing(player);
++                this.seenByUpdated(); // Leaf - Multithreaded tracker
+                 if (this.seenBy.isEmpty()) {
+                     ChunkMap.this.level.debugSynchronizers().dropEntity(this.entity);
+                 }
+@@ -1402,12 +_,13 @@
                      && ChunkMap.this.isChunkTracked(player, this.entity.chunkPosition().x(), this.entity.chunkPosition().z());
                  // Paper end - Configurable entity tracking range by Y
                  // CraftBukkit start - respect vanish API
@@ -17,3 +208,158 @@
                      visibleToPlayer = false;
                  }
                  // CraftBukkit end
+                 if (visibleToPlayer) {
+                     if (this.seenBy.add(player.connection)) {
++                        this.seenByUpdated(); // Leaf - Multithreaded tracker
+                         // Paper start - entity tracking events
+                         if (io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length == 0 || new io.papermc.paper.event.player.PlayerTrackEntityEvent(player.getBukkitEntity(), this.entity.getBukkitEntity()).callEvent()) {
+                         this.serverEntity.addPairing(player);
+@@ -1421,7 +_,7 @@
+                         this.serverEntity.onPlayerAdd(); // Paper - fix desync when a player is added to the tracker
+                     }
+                 } else {
+-                    this.removePlayer(player);
++                    this.removePlayer(player); // Leaf - Multithreaded tracker - diff on change
+                 }
+             }
+         }
+@@ -1451,10 +_,137 @@
+             // Paper end - optimise entity tracker
+         }
+ 
+-        public void updatePlayers(final List<ServerPlayer> players) {
++        // Leaf start - Multithreaded tracker
++        public final boolean leaf$tick(final org.dreeam.leaf.async.tracker.TrackerCtx ctx, final ca.spottedleaf.moonrise.common.misc.NearbyPlayers.TrackedChunk chunk) {
++            if (chunk == null || chunk.playersTracking.isEmpty()) {
++                this.lastChunkUpdate = -1L;
++                this.lastTrackedChunk = null;
++                for (final ServerPlayerConnection conn : this.seenBy()) {
++                    ctx.collectStopSeenByPlayer(conn, this);
++                }
++                return false;
++            }
++
++            final it.unimi.dsi.fastutil.objects.ReferenceSet<ServerPlayer> players = chunk.playersTracking;
++            final long currChunkUpdate = chunk.getAtomicUpdateCount();
++            final boolean chunkStateChanged = this.lastChunkUpdate != currChunkUpdate || this.lastTrackedChunk != chunk;
++            this.lastChunkUpdate = currChunkUpdate;
++            this.lastTrackedChunk = chunk;
++
++            final double ex = this.entity.getX();
++            final double ey = this.entity.getY();
++            final double ez = this.entity.getZ();
++            final int eChunkX = this.entity.chunkPosition().x();
++            final int eChunkZ = this.entity.chunkPosition().z();
++            final double effectiveRange = this.getEffectiveRange();
++            final double rangeSqr = effectiveRange * effectiveRange;
++            final double rangeY = level.paperConfig().entities.trackingRangeY.enabled ? level.paperConfig().entities.trackingRangeY.get(this.entity, -1) : -1;
++            final double rangeYSqr = (rangeY > 0.0) ? (rangeY * rangeY) : 0.0;
++            synchronized (players) {
++                for (ServerPlayer player : players) {
++                    if (player == this.entity) {
++                        continue;
++                    }
++                    Vec3 playerPos = player.position();
++                    final double dx = playerPos.x - ex;
++                    final double dz = playerPos.z - ez;
++                    final double dy = playerPos.y - ey;
++                    final double playerViewDistance = ChunkMap.this.getPlayerViewDistance(player);
++                    final boolean flag = ((dx * dx + dz * dz) <= Math.min(rangeSqr, playerViewDistance * playerViewDistance * 256.0))
++                        && ((rangeYSqr == 0.0) || ((dy * dy) <= rangeYSqr))
++                        && this.entity.broadcastToPlayer(player)
++                        && ChunkMap.this.isChunkTracked(player, eChunkX, eChunkZ)
++                        && player.getBukkitEntity().canSeeChunkMapUpdatePlayer(this.entity.getBukkitEntity());
++                    if (flag) {
++                        if (!this.seenBy.contains(player.connection)) {
++                            ctx.collectStartSeenByPlayer(player.connection, this);
++                        }
++                    } else if (this.seenBy.contains(player.connection)) {
++                        ctx.collectStopSeenByPlayer(player.connection, this);
++                    }
++                }
++            }
++            if (!chunkStateChanged) {
++                return this.seenBy().length != 0;
++            }
++            for (final ServerPlayerConnection conn : this.seenBy()) {
++                final ServerPlayer player = conn.getPlayer();
++                if (!players.contains(player)) {
++                    ctx.collectStopSeenByPlayer(conn, this);
++                }
++            }
++            return this.seenBy().length != 0;
++        }
++
++        private boolean removePlayerMulti(final ServerPlayer player) {
++            if (this.seenBy.remove(player.connection)) {
++                this.serverEntity.removePairing(player);
++                if (this.seenBy.isEmpty()) {
++                    ChunkMap.this.level.debugSynchronizers().dropEntity(this.entity);
++                }
++                return true;
++            } else {
++                return false;
++            }
++        }
++
++        public boolean updatePlayerMulti(final ServerPlayer player) {
++            org.spigotmc.AsyncCatcher.catchOp("player tracker update"); // Spigot
++            if (player != this.entity) {
++                // Paper start - remove allocation of Vec3D here
++                // Vec3 deltaToPlayer = player.position().subtract(this.entity.position());
++                double deltaToPlayerX = player.getX() - this.entity.getX();
++                double deltaToPlayerZ = player.getZ() - this.entity.getZ();
++                // Paper end - remove allocation of Vec3D here
++                int playerViewDistance = ChunkMap.this.getPlayerViewDistance(player);
++                double visibleRange = Math.min(this.getEffectiveRange(), playerViewDistance * 16);
++                double distanceSquared = deltaToPlayerX * deltaToPlayerX + deltaToPlayerZ * deltaToPlayerZ; // Paper
++                double rangeSquared = visibleRange * visibleRange;
++                // Paper start - Configurable entity tracking range by Y
++                boolean visibleToPlayer = distanceSquared <= rangeSquared;
++                if (visibleToPlayer && level.paperConfig().entities.trackingRangeY.enabled) {
++                    double rangeY = level.paperConfig().entities.trackingRangeY.get(this.entity, -1);
++                    if (rangeY != -1) {
++                        double deltaToPlayerY = player.getY() - this.entity.getY();
++                        visibleToPlayer = deltaToPlayerY * deltaToPlayerY <= rangeY * rangeY;
++                    }
++                }
++                visibleToPlayer = visibleToPlayer && this.entity.broadcastToPlayer(player) && ChunkMap.this.isChunkTracked(player, this.entity.chunkPosition().x(), this.entity.chunkPosition().z());
++                // Paper end - Configurable entity tracking range by Y
++                // CraftBukkit start - respect vanish API
++                if (visibleToPlayer && !player.getBukkitEntity().canSeeChunkMapUpdatePlayer(this.entity.getBukkitEntity())) { // Paper - only consider hits // SparklyPaper - optimize canSee checks
++                    visibleToPlayer = false;
++                }
++                // CraftBukkit end
++                if (visibleToPlayer) {
++                    if (this.seenBy.add(player.connection)) {
++                        // Paper start - entity tracking events
++                        if (io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length == 0 || new io.papermc.paper.event.player.PlayerTrackEntityEvent(player.getBukkitEntity(), this.entity.getBukkitEntity()).callEvent()) {
++                            this.serverEntity.addPairing(player);
++                            if (this.seenBy.size() == 1) {
++                                ChunkMap.this.level.debugSynchronizers().registerEntity(this.entity);
++                            }
++
++                            ChunkMap.this.level.debugSynchronizers().startTrackingEntity(player, this.entity);
++                        }
++                        // Paper end - entity tracking events
++                        this.serverEntity.onPlayerAdd(); // Paper - fix desync when a player is added to the tracker
++                        return true;
++                    }
++                } else {
++                    this.removePlayerMulti(player);
++                }
++            }
++            return false;
++        }
++
++        private void updatePlayers(final List<ServerPlayer> players) {
++            boolean updated = false;
+             for (ServerPlayer player : players) {
+-                this.updatePlayer(player);
++                updated |= this.updatePlayerMulti(player);
+             }
++            if (updated) seenByUpdated();
+         }
++        // Leaf end - Multithreaded tracker
+     }
+ }

@@ -20,6 +20,23 @@
      private void iterateTickingChunksFaster() {
          final ServerLevel world = this.level;
          final int randomTickSpeed = world.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
+@@ -175,6 +_,7 @@
+ 
+             // call mid-tick tasks for chunk system
+             if ((i & 7) == 0) {
++                if (!dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) // Leaf - SparklyPaper - parallel world ticking (only run mid-tick at the end of each tick / fixes concurrency bugs related to executeMidTickTasks)
+                 ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.level.getServer()).moonrise$executeMidTickTasks();
+                 continue;
+             }
+@@ -491,7 +_,7 @@
+         if (tickChunks) {
+             ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().tick(); // Paper - rewrite chunk system
+             this.tickChunks();
+-            this.chunkMap.tick();
++            if (!dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) this.chunkMap.tick(); // Leaf / SoraPaper - 0331 post-entity-tick read barrier for Async Entity Tracker
+         }
+ 
+         profiler.popPush("unload");
 @@ -500,6 +_,11 @@
          this.clearCache();
      }

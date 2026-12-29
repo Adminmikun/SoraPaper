@@ -1,0 +1,25 @@
+--- a/net/minecraft/world/item/ArmorStandItem.java
++++ b/net/minecraft/world/item/ArmorStandItem.java
+@@ -52,6 +_,22 @@
+                     if (context.getPlayer() != null) context.getPlayer().containerMenu.sendAllDataToRemote(); // Paper - Fix inventory desync
+                     return InteractionResult.FAIL;
+                 }
++                // SoraPaper start - Runtime per-chunk draw-call cap (ArmorStand)
++                final boolean hasBypass = context.getPlayer() != null
++                    && context.getPlayer().getBukkitEntity().hasPermission(dev.soramc.sorapaper.perf.ChunkDrawCallCaps.BYPASS_PERMISSION);
++                if (!dev.soramc.sorapaper.perf.ChunkDrawCallCaps.canPlaceOrSpawnEntity(
++                    serverLevel,
++                    blockPos.getX() >> 4,
++                    blockPos.getZ() >> 4,
++                    EntityTypes.ARMOR_STAND,
++                    hasBypass,
++                    dev.soramc.sorapaper.perf.ChunkDrawCallCaps.hasForeignPdc(entity),
++                    dev.soramc.sorapaper.config.SoraWorldConfig.forWorld(serverLevel.getWorld().getName()).drawCallLimits()
++                )) {
++                    if (context.getPlayer() != null) context.getPlayer().containerMenu.sendAllDataToRemote();
++                    return InteractionResult.FAIL;
++                }
++                // SoraPaper end - Runtime per-chunk draw-call cap
+                 // CraftBukkit end
+                 serverLevel.addFreshEntityWithPassengers(entity);
+                 level.playSound(null, entity.getX(), entity.getY(), entity.getZ(), SoundEvents.ARMOR_STAND_PLACE, SoundSource.BLOCKS, 0.75F, 0.8F);

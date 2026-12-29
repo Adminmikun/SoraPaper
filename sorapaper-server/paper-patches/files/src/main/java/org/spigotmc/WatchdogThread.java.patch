@@ -1,0 +1,38 @@
+--- a/src/main/java/org/spigotmc/WatchdogThread.java
++++ b/src/main/java/org/spigotmc/WatchdogThread.java
+@@ -112,6 +_,12 @@
+                 WatchdogThread.dumpThread(ManagementFactory.getThreadMXBean().getThreadInfo(MinecraftServer.getServer().getRunningThread().threadId(), Integer.MAX_VALUE), logger);
+                 logger.log(Level.SEVERE, "------------------------------");
+ 
++                // Leaf / SoraPaper start - dump PWT & Async Tracker threads
++                if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING || dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) {
++                    WatchdogThread.dumpParallelWorldAndTrackerThreads("Watchdog stall");
++                }
++                // Leaf / SoraPaper end - dump PWT & Async Tracker threads
++
+                 // Paper start - Only print full dump on long timeouts
+                 if (isLongTimeout) {
+                     logger.log(Level.SEVERE, "Entire Thread Dump:");
+@@ -176,4 +_,22 @@
+             logger.log(Level.SEVERE, "\t\t" + stack);
+         }
+     }
++
++    // Leaf / SoraPaper start - dump PWT & Async Entity Tracker threads on Watchdog or bounded timeout
++    public static void dumpParallelWorldAndTrackerThreads(final String reason) {
++        final Logger logger = Bukkit.getServer().getLogger();
++        logger.log(Level.SEVERE, "SoraPaper Parallel World Ticking / Async Tracker thread dump (" + reason + "):");
++        for (final Thread thread : Thread.getAllStackTraces().keySet()) {
++            final String name = thread.getName();
++            if (thread instanceof ca.spottedleaf.moonrise.common.util.TickThread.ServerLevelTickThread
++                || (name != null && (name.startsWith("SoraPaper Async Tracker") || name.startsWith("Leaf Async Tracker") || name.startsWith("SparklyPaper")))) {
++                final ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(thread.threadId(), Integer.MAX_VALUE);
++                if (info != null) {
++                    WatchdogThread.dumpThread(info, logger);
++                }
++            }
++        }
++        logger.log(Level.SEVERE, "------------------------------");
++    }
++    // Leaf / SoraPaper end - dump PWT & Async Entity Tracker threads
+ }

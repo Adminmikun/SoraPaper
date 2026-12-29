@@ -1,0 +1,58 @@
+--- a/net/minecraft/server/PlayerAdvancements.java
++++ b/net/minecraft/server/PlayerAdvancements.java
+@@ -53,8 +_,10 @@
+     private AdvancementTree tree;
+     private final Map<AdvancementHolder, AdvancementProgress> progress = new LinkedHashMap<>();
+     private final Set<AdvancementHolder> visible = new HashSet<>();
+-    private final Set<AdvancementHolder> progressChanged = new HashSet<>();
+-    private final Set<AdvancementNode> rootsToUpdate = new HashSet<>();
++    // Leaf start - SparklyPaper - parallel world ticking
++    private final Set<AdvancementHolder> progressChanged = dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING ? java.util.concurrent.ConcurrentHashMap.newKeySet() : new HashSet<>();
++    private final Set<AdvancementNode> rootsToUpdate = new HashSet<>(); // Always managed on player tick thread
++    // Leaf end - SparklyPaper - parallel world ticking
+     private ServerPlayer player;
+     private @Nullable AdvancementHolder lastSelectedTab;
+     private boolean isFirstPacket = true;
+@@ -217,7 +_,7 @@
+             result = true;
+         }
+ 
+-        if (wasDone && !progress.isDone()) {
++        if (wasDone && !progress.isDone()) { // Leaf - SparklyPaper - parallel world ticking - If the advancement was just un-completed
+             this.markForVisibilityUpdate(advancement);
+         }
+ 
+@@ -255,6 +_,7 @@
+     }
+ 
+     public void flushDirty(final ServerPlayer player, final boolean showAdvancements) {
++        final boolean isConcurrent = dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING; // Leaf - SparklyPaper - parallel world ticking
+         if (this.isFirstPacket || !this.rootsToUpdate.isEmpty() || !this.progressChanged.isEmpty()) {
+             Map<Identifier, AdvancementProgress> progress = new HashMap<>();
+             Set<AdvancementHolder> added = new java.util.TreeSet<>(java.util.Comparator.comparing(adv -> adv.id().toString())); // Paper - Changed from HashSet to TreeSet ordered alphabetically.
+@@ -266,13 +_,23 @@
+ 
+             this.rootsToUpdate.clear();
+ 
+-            for (AdvancementHolder holder : this.progressChanged) {
++                // Leaf start - SparklyPaper - parallel world ticking
++            if (!this.progressChanged.isEmpty()) {
++                Set<AdvancementHolder> toProcess = isConcurrent ? new HashSet<>(this.progressChanged) : this.progressChanged;
++
++                for (AdvancementHolder holder : toProcess) {
+                 if (this.visible.contains(holder)) {
+                     progress.put(holder.id(), this.progress.get(holder));
+                 }
+             }
+ 
+-            this.progressChanged.clear();
++                if (isConcurrent) {
++                    this.progressChanged.removeAll(toProcess); // Remove processed items from concurrent set
++                } else {
++                    this.progressChanged.clear();
++                }
++            }
++            // Leaf end - SparklyPaper - parallel world ticking
+             if (!progress.isEmpty() || !added.isEmpty() || !removed.isEmpty()) {
+                 player.connection.send(new ClientboundUpdateAdvancementsPacket(this.isFirstPacket, added, removed, progress, showAdvancements));
+             }

@@ -15,10 +15,15 @@
      }
  
      // Paper start - Fix NPE in SculkBloomEvent world access
-@@ -47,12 +_,22 @@
-         org.bukkit.craftbukkit.event.CraftEventFactory.sourceBlockOverride = pos; // CraftBukkit - SPIGOT-7068: Add source block override, not the most elegant way but better than passing down a BlockPos up to five methods deep.
+@@ -44,15 +_,25 @@
+     // Paper end - Fix NPE in SculkBloomEvent world access
+ 
+     public static void serverTick(final Level level, final BlockPos pos, final BlockState state, final SculkCatalystBlockEntity entity) {
+-        org.bukkit.craftbukkit.event.CraftEventFactory.sourceBlockOverride = pos; // CraftBukkit - SPIGOT-7068: Add source block override, not the most elegant way but better than passing down a BlockPos up to five methods deep.
++        org.bukkit.craftbukkit.event.CraftEventFactory.setSourceBlockOverrideRT(pos); // CraftBukkit - SPIGOT-7068 // Leaf - SparklyPaper - parallel world ticking
          entity.catalystListener.getSculkSpreader().updateCursors(level, pos, level.getRandom(), true);
-         org.bukkit.craftbukkit.event.CraftEventFactory.sourceBlockOverride = null; // CraftBukkit
+-        org.bukkit.craftbukkit.event.CraftEventFactory.sourceBlockOverride = null; // CraftBukkit
++        org.bukkit.craftbukkit.event.CraftEventFactory.setSourceBlockOverrideRT(null); // CraftBukkit // Leaf - SparklyPaper - parallel world ticking
 +        // Leaves start - Lithium Sleeping Block Entity
 +        if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES && entity.getListener().getSculkSpreader().getCursors().isEmpty()) {
 +            entity.lithium$startSleeping();

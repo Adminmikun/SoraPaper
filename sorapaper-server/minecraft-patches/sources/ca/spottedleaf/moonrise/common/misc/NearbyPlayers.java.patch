@@ -1,0 +1,50 @@
+--- a/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
++++ b/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
+@@ -164,6 +_,8 @@
+         private int nonEmptyLists;
+         private long updateCount;
+ 
++        public final it.unimi.dsi.fastutil.objects.ReferenceSet<ServerPlayer> playersTracking = dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER ? it.unimi.dsi.fastutil.objects.ReferenceSets.synchronize(new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>(1)) : null; // Leaf - Multithreaded tracker
++        public final java.util.concurrent.atomic.AtomicLong trackingUpdateCountAtomic = dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER ? new java.util.concurrent.atomic.AtomicLong(0) : null; // Leaf - Multithreaded tracker
+         public TrackedChunk(final long chunkKey, final NearbyPlayers nearbyPlayers) {
+             this.chunkKey = chunkKey;
+             this.nearbyPlayers = nearbyPlayers;
+@@ -177,6 +_,12 @@
+             return this.updateCount;
+         }
+ 
++        // Leaf start - Multithreaded tracker
++        public long getAtomicUpdateCount() {
++            return this.trackingUpdateCountAtomic.get() | 0x1000000000000000L;
++        }
++        // Leaf end - Multithreaded tracker
++
+         public ReferenceList<ServerPlayer> getPlayers(final NearbyMapType type) {
+             return this.players[type.ordinal()];
+         }
+@@ -185,6 +_,12 @@
+             ++this.updateCount;
+ 
+             final int idx = type.ordinal();
++            // Leaf start - Multithreaded tracker
++            if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER && idx == NearbyMapType.VIEW_DISTANCE.ordinal()) {
++                this.trackingUpdateCountAtomic.getAndIncrement();
++                this.playersTracking.add(player);
++            }
++            // Leaf end - Multithreaded tracker
+             final ReferenceList<ServerPlayer> list = this.players[idx];
+             if (list == null) {
+                 ++this.nonEmptyLists;
+@@ -203,6 +_,12 @@
+             ++this.updateCount;
+ 
+             final int idx = type.ordinal();
++            // Leaf start - Multithreaded tracker
++            if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER && type == NearbyMapType.VIEW_DISTANCE) {
++                this.trackingUpdateCountAtomic.getAndIncrement();
++                this.playersTracking.remove(player);
++            }
++            // Leaf end - Multithreaded tracker
+             final ReferenceList<ServerPlayer> list = this.players[idx];
+             if (list == null) {
+                 throw new IllegalStateException("Does not contain player " + player);

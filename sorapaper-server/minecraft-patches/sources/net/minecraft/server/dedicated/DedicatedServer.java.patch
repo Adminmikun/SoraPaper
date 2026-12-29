@@ -1,12 +1,42 @@
 --- a/net/minecraft/server/dedicated/DedicatedServer.java
 +++ b/net/minecraft/server/dedicated/DedicatedServer.java
-@@ -251,6 +_,9 @@
+@@ -251,6 +_,21 @@
          this.server.spark.registerCommandBeforePlugins(this.server); // Paper - spark
          com.destroystokyo.paper.Metrics.PaperMetrics.startMetrics(); // Paper - start metrics
          com.destroystokyo.paper.VersionHistoryManager.INSTANCE.getClass(); // Paper - load version history now
 +        dev.soramc.sorapaper.simd.SIMDDetection.initialize(); // SoraPaper - opt-in SIMD probe with safe scalar fallback
++        dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.registerCommandProviders(); // SoraPaper - wire /sorapaper status & mspt providers
 +        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_MOB_SPAWNING) this.mobSpawnExecutor.start(); // Pufferfish / SoraPaper - Async Mob Spawning
 +        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING) org.dreeam.leaf.async.path.AsyncPathProcessor.init(); // Petal / Leaf / SoraPaper - Async Pathfinding
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_ENTITY_TRACKER) {
++            org.dreeam.leaf.async.tracker.AsyncTracker.init(); // Leaf / SoraPaper - Hardened Async Entity Tracker
++            LOGGER.info("[SoraPaper] Async Entity Tracker enabled with {} threads (timeout {}ms)", org.dreeam.leaf.async.tracker.AsyncTracker.THREADS, dev.soramc.sorapaper.config.SoraRuntimeConfig.get().asyncTrackerTickEndTimeoutMs());
++        }
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++            this.serverLevelTickingSemaphore = new java.util.concurrent.Semaphore(dev.soramc.sorapaper.config.SoraRuntimeConfig.get().parallelWorldTickingThreads());
++            LOGGER.info("[SoraPaper] Parallel World Ticking enabled with {} permits (policy={}, timeout={}ms)", this.serverLevelTickingSemaphore.availablePermits(), dev.soramc.sorapaper.config.SoraRuntimeConfig.get().pwtUnsafeReadPolicy(), dev.soramc.sorapaper.config.SoraRuntimeConfig.get().pwtTimeoutMs());
++        }
++        if (dev.soramc.sorapaper.config.SoraRuntimeConfig.get().isProxyMode() && this.getCompressionThreshold() != -1) {
++            LOGGER.warn("[SoraPaper] deployment.mode=proxy but server.properties network-compression-threshold={} (set to -1 behind Velocity/Bungee to eliminate backend compression CPU!)", this.getCompressionThreshold());
++        }
  
          // this.worldData.setGameType(properties.gameMode.get()); // CraftBukkit - moved to world loading
          LOGGER.info("Default game type: {}", properties.gameMode.get());
+@@ -759,7 +_,16 @@
+ 
+     @Override
+     public int getCompressionThreshold() {
+-        return this.getProperties().networkCompressionThreshold;
++        final int propsThreshold = this.getProperties().networkCompressionThreshold;
++        // SoraPaper start - standalone deployment mode compression threshold (never overrides explicit -1 off)
++        if (propsThreshold >= 0 && dev.soramc.sorapaper.config.SoraRuntimeConfig.get().isStandaloneMode()) {
++            final int configured = dev.soramc.sorapaper.config.SoraRuntimeConfig.get().standaloneCompressionThreshold();
++            if (configured >= 0 && propsThreshold == 256) {
++                return configured;
++            }
++        }
++        // SoraPaper end - standalone deployment mode compression threshold
++        return propsThreshold;
+     }
+ 
+     @Override

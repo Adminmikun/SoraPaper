@@ -9,3 +9,39 @@
      public Villager(final EntityType<? extends Villager> entityType, final Level level) {
          super(entityType, level);
          this.getNavigation().setCanOpenDoors(true);
+@@ -674,13 +_,29 @@
+             this.brain.getMemory(memoryType).ifPresent(memory -> {
+                 ServerLevel poiLevel = server.getLevel(memory.dimension());
+                 if (poiLevel != null) {
+-                    PoiManager poiManager = poiLevel.getPoiManager();
+-                    Optional<Holder<PoiType>> type = poiManager.getType(memory.pos());
+-                    BiPredicate<Villager, Holder<PoiType>> poiTypePredicate = POI_MEMORIES.get(memoryType);
+-                    if (type.isPresent() && poiTypePredicate.test(this, type.get())) {
+-                        poiManager.release(memory.pos());
+-                        poiLevel.debugSynchronizers().updatePoi(memory.pos());
++                    // Leaf start - SparklyPaper - parallel world ticking - handling for releasing poi cross-dimension
++                    if (dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING) {
++                        Runnable releasePoiTask = () -> {
++                            PoiManager poiManager = poiLevel.getPoiManager();
++                            Optional<Holder<PoiType>> type = poiManager.getType(memory.pos());
++                            BiPredicate<Villager, Holder<PoiType>> poiTypePredicate = POI_MEMORIES.get(memoryType);
++                            if (type.isPresent() && poiTypePredicate.test(this, type.get())) {
++                                poiManager.release(memory.pos());
++                                poiLevel.debugSynchronizers().updatePoi(memory.pos());
++                            }
++                        };
++
++                        poiLevel.moonrise$getChunkTaskScheduler().scheduleChunkTask(0, 0, releasePoiTask, ca.spottedleaf.concurrentutil.util.Priority.BLOCKING);
++                    } else {
++                        PoiManager poiManager = poiLevel.getPoiManager();
++                        Optional<Holder<PoiType>> type = poiManager.getType(memory.pos());
++                        BiPredicate<Villager, Holder<PoiType>> poiTypePredicate = POI_MEMORIES.get(memoryType);
++                        if (type.isPresent() && poiTypePredicate.test(this, type.get())) {
++                            poiManager.release(memory.pos());
++                            poiLevel.debugSynchronizers().updatePoi(memory.pos());
++                        }
+                     }
++                    // Leaf end - SparklyPaper - parallel world ticking - handling for releasing poi cross-dimension
+                 }
+             });
+         }

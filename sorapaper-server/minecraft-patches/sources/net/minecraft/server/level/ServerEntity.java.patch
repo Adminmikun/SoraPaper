@@ -1,6 +1,132 @@
 --- a/net/minecraft/server/level/ServerEntity.java
 +++ b/net/minecraft/server/level/ServerEntity.java
-@@ -202,6 +_,7 @@
+@@ -53,11 +_,11 @@
+     private static final double TOLERANCE_LEVEL_POSITION = 7.6293945E-6F;
+     public static final int FORCED_POS_UPDATE_PERIOD = 60;
+     private static final int FORCED_TELEPORT_PERIOD = 400;
+-    private final ServerLevel level;
+-    private final Entity entity;
++    private final ServerLevel level; // Leaf - Multithreaded tracker - diff on change
++    public final Entity entity; // Leaf - Multithreaded tracker - private -> public
+     private final int updateInterval;
+     private final boolean trackDelta;
+-    private final ServerEntity.Synchronizer synchronizer;
++    private final ServerEntity.Synchronizer synchronizer; // Leaf - Multithreaded tracker - diff on change
+     private final VecDeltaCodec positionCodec = new VecDeltaCodec();
+     private byte lastSentYRot;
+     private byte lastSentXRot;
+@@ -68,7 +_,7 @@
+     private List<Entity> lastPassengers = com.google.common.collect.ImmutableList.of(); // Paper - optimize passenger checks
+     private boolean wasRiding;
+     private boolean wasOnGround;
+-    private @Nullable List<SynchedEntityData.DataValue<?>> trackedDataValues;
++    public @Nullable List<SynchedEntityData.DataValue<?>> trackedDataValues; // Leaf - Multithreaded tracker - private -> public
+     private final Set<net.minecraft.server.network.ServerPlayerConnection> trackedPlayers; // Paper
+ 
+     public ServerEntity(
+@@ -76,7 +_,7 @@
+     ) {
+         this.trackedPlayers = trackedPlayers; // Paper
+         this.level = level;
+-        this.synchronizer = synchronizer;
++        this.synchronizer = synchronizer; // Leaf - Multithreaded tracker - diff on change
+         this.entity = entity;
+         this.updateInterval = updateInterval;
+         this.trackDelta = trackDelta;
+@@ -90,51 +_,52 @@
+     }
+ 
+     // Paper start - fix desync when a player is added to the tracker
+-    private boolean forceStateResync;
++    private boolean forceStateResync; // Leaf - Multithreaded tracker - diff on change
+     public void onPlayerAdd() {
+         this.forceStateResync = true;
+     }
+     // Paper end - fix desync when a player is added to the tracker
+ 
+-    public void sendChanges() {
++    public void sendChanges() { // Leaf - Multithreaded tracker - diff on change
+         // Paper start - optimise collisions
+         if (((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)this.entity).moonrise$isHardColliding()) {
+             this.teleportDelay = 9999;
+         }
++        // Leaf - Multithreaded tracker - diff on change
+         // Paper end - optimise collisions
+-        this.entity.updateDataBeforeSync();
+-        List<Entity> passengers = this.entity.getPassengers();
++        this.entity.updateDataBeforeSync(); // Leaf - Multithreaded tracker - diff on change
++        List<Entity> passengers = this.entity.getPassengers(); // Leaf - Multithreaded tracker - diff on change
+         if (!passengers.equals(this.lastPassengers)) {
+             this.synchronizer
+-                .sendToTrackingPlayersFiltered(
++                .sendToTrackingPlayersFiltered( // Leaf - Multithreaded tracker - diff on change
+                     new ClientboundSetPassengersPacket(this.entity), player -> passengers.contains(player) == this.lastPassengers.contains(player)
+                 );
+-            // Paper start - Allow riding players
++            // Paper start - Allow riding players // Leaf - Multithreaded tracker - diff on change
+             if (this.entity instanceof ServerPlayer player) {
+                 player.connection.send(new ClientboundSetPassengersPacket(this.entity));
+             }
+             // Paper end - Allow riding players
+-            this.lastPassengers = passengers;
++            this.lastPassengers = passengers; // Leaf - Multithreaded tracker - diff on change
+         }
+ 
+-        if (!this.trackedPlayers.isEmpty() && this.entity instanceof ItemFrame frame /*&& this.tickCount % 10 == 0*/) { // CraftBukkit - moved tickCount below // Paper - Perf: Only tick item frames if players can see it
++        if (!this.trackedPlayers.isEmpty() && this.entity instanceof ItemFrame frame /*&& this.tickCount % 10 == 0*/) { // CraftBukkit - moved tickCount below // Paper - Perf: Only tick item frames if players can see it // Leaf - Multithreaded tracker - diff on change
+             ItemStack itemStack = frame.getItem();
+             if (this.level.paperConfig().maps.itemFrameCursorUpdateInterval > 0 && this.tickCount % this.level.paperConfig().maps.itemFrameCursorUpdateInterval == 0 && itemStack.getItem() instanceof MapItem) { // CraftBukkit - Moved this.tickCounter % 10 logic here so item frames do not enter the other blocks // Paper - Make item frame map cursor update interval configurable
+                 MapId id = frame.cachedMapId; // Paper - Perf: Cache map ids on item frames
+-                MapItemSavedData data = MapItem.getSavedData(id, this.level);
++                MapItemSavedData data = MapItem.getSavedData(id, this.level); // Leaf - Multithreaded tracker - diff on change
+                 if (data != null) {
+                     for (final net.minecraft.server.network.ServerPlayerConnection connection : this.trackedPlayers) { // Paper
+                         final ServerPlayer player = connection.getPlayer(); // Paper
+                         data.tickCarriedBy(player, itemStack, frame);
+-                        Packet<?> packet = data.getUpdatePacket(id, player);
++                        Packet<?> packet = data.getUpdatePacket(id, player); // Leaf - Multithreaded tracker - diff on change
+                         if (packet != null) {
+-                            player.connection.send(packet);
++                            player.connection.send(packet); // Leaf - Multithreaded tracker - diff on change
+                         }
+                     }
+                 }
+             }
+ 
+-            this.sendDirtyEntityData();
++            this.sendDirtyEntityData(); // Leaf - Multithreaded tracker - diff on change
+         }
+ 
+         if (this.entity.syncPosition) {
+@@ -142,7 +_,7 @@
+             this.entity.syncPosition = false;
+         }
+ 
+-        if (this.forceStateResync || this.tickCount % this.updateInterval == 0 || this.entity.needsSync || this.entity.getEntityData().isDirty()) { // Paper - fix desync when a player is added to the tracker
++        if (this.forceStateResync || this.tickCount % this.updateInterval == 0 || this.entity.needsSync || this.entity.getEntityData().isForeignDirty()) { // Slice - packet obfuscation and reduction // Paper - fix desync when a player is added to the tracker
+             byte yRotn = Mth.packDegrees(this.entity.getYRot());
+             byte xRotn = Mth.packDegrees(this.entity.getXRot());
+             boolean shouldSendRotation = Math.abs(yRotn - this.lastSentYRot) >= 1 || Math.abs(xRotn - this.lastSentXRot) >= 1;
+@@ -186,7 +_,11 @@
+                     packet = ClientboundEntityPositionSyncPacket.of(this.entity);
+                     sentPosition = true;
+                     sentRotation = true;
+-                } else if ((!pos || !shouldSendRotation) && !(this.entity instanceof AbstractArrow)) {
++                    // Gale / SoraPaper start - Airplane - better checking for useless move packets
++                } else {
++                if (!dev.soramc.sorapaper.config.SoraStaticConfig.SAFE_REDUCE_USELESS_PACKETS || pos || shouldSendRotation || this.entity instanceof AbstractArrow) {
++                    if ((!pos || !shouldSendRotation) && !(this.entity instanceof AbstractArrow)) {
++                        // Gale / SoraPaper end - Airplane - better checking for useless move packets
+                     if (pos) {
+                         packet = new ClientboundMoveEntityPacket.Pos(this.entity.getId(), (short)xa, (short)ya, (short)za, this.entity.onGround());
+                         sentPosition = true;
+@@ -198,10 +_,13 @@
+                     packet = new ClientboundMoveEntityPacket.PosRot(this.entity.getId(), (short)xa, (short)ya, (short)za, yRotn, xRotn, this.entity.onGround());
+                     sentPosition = true;
+                     sentRotation = true;
++                    }
++                } // Gale - Airplane - better checking for useless move packets
+                 }
  
                  if (this.entity.needsSync || this.trackDelta || this.entity instanceof LivingEntity livingEntity && livingEntity.isFallFlying()) {
                      Vec3 movement = this.entity.getDeltaMovement();
@@ -16,3 +142,234 @@
                  }
  
                  if (packet != null) {
+@@ -277,14 +_,14 @@
+     private void handleMinecartPosRot(final NewMinecartBehavior newMinecartBehavior, final byte yRotn, final byte xRotn, final boolean shouldSendRotation) {
+         this.sendDirtyEntityData();
+         if (newMinecartBehavior.lerpSteps.isEmpty()) {
+-            Vec3 movement = this.entity.getDeltaMovement();
++            Vec3 movement = this.entity.getDeltaMovement(); // Leaf - Multithreaded tracker - diff on change
+             double diff = movement.distanceToSqr(this.lastSentMovement);
+             Vec3 currentPosition = this.entity.trackingPosition();
+             boolean positionChanged = this.positionCodec.delta(currentPosition).lengthSqr() >= 7.6293945E-6F;
+             boolean shouldSendPosition = positionChanged || this.tickCount % 60 == 0;
+             if (shouldSendPosition || shouldSendRotation || diff > 1.0E-7) {
+                 this.synchronizer
+-                    .sendToTrackingPlayers(
++                    .sendToTrackingPlayers( // Leaf - Multithreaded tracker - diff on change
+                         new ClientboundMoveMinecartPacket(
+                             this.entity.getId(),
+                             List.of(
+@@ -393,12 +_,21 @@
+         return Mth.unpackDegrees(this.lastSentYHeadRot);
+     }
+ 
++    // Leaf - Multithreaded tracker - diff on change
+     private void sendDirtyEntityData() {
+         SynchedEntityData entityData = this.entity.getEntityData();
+         List<SynchedEntityData.DataValue<?>> packedValues = entityData.packDirty();
+         if (packedValues != null) {
+             this.trackedDataValues = entityData.getNonDefaultValues();
+-            this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundSetEntityDataPacket(this.entity.getId(), packedValues));
++            // Slice / SoraPaper start - packet obfuscation and reduction (never filters ServerPlayer)
++            if (dev.soramc.sorapaper.config.SoraStaticConfig.SAFE_REDUCE_USELESS_PACKETS && !(this.entity instanceof ServerPlayer)) {
++                packedValues = entityData.packForeignDirty(packedValues);
++            }
++
++            if (packedValues != null) {
++                this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundSetEntityDataPacket(this.entity.getId(), packedValues));
++            }
++            // Slice / SoraPaper end - packet obfuscation and reduction
+         }
+ 
+         if (this.entity instanceof LivingEntity livingEntity) {
+@@ -415,6 +_,190 @@
+             attributes.clear();
+         }
+     }
++
++    // Leaf start - Multithreaded tracker
++    public void leaf$sendChanges(final org.dreeam.leaf.async.tracker.TrackerCtx ctx, final ChunkMap.TrackedEntity tracker, final boolean force) {
++        if (this.forceStateResync && !force) {
++            this.forceStateResync = false;
++            ctx.forceResync(tracker);
++            return;
++        }
++        if (this.entity.leaf$wantUpdateData()) {
++            ctx.wantUpdateData(tracker);
++        }
++        // Paper start - optimise collisions
++        if (this.entity.moonrise$isHardColliding()) {
++            this.teleportDelay = 9999;
++        }
++        // Paper end - optimise collisions
++        //this.entity.updateDataBeforeSync(); // Move to AsyncTracker#handlePlayer
++        List<Entity> passengers = this.entity.getPassengers();
++        if (!passengers.equals(this.lastPassengers)) {
++            ctx.sendToTrackingPlayersFiltered(
++                tracker,
++                new ClientboundSetPassengersPacket(this.entity),
++                player -> passengers.contains(player) == this.lastPassengers.contains(player)
++                );
++            // Paper start - Allow riding players
++            if (this.entity instanceof ServerPlayer player) {
++                ctx.send(player.connection, new ClientboundSetPassengersPacket(this.entity));
++            }
++            // Paper end - Allow riding players
++            this.lastPassengers = passengers;
++        }
++        if (!tracker.seenBy.isEmpty() && this.entity instanceof ItemFrame frame /*&& this.tickCount % 10 == 0*/) { // CraftBukkit - moved tickCount below // Paper - Perf: Only tick item frames if players can see it
++            if (this.level.paperConfig().maps.itemFrameCursorUpdateInterval > 0 && this.tickCount % this.level.paperConfig().maps.itemFrameCursorUpdateInterval == 0 && frame.getItem().getItem() instanceof MapItem) { // CraftBukkit - Moved this.tickCounter % 10 logic here so item frames do not enter the other blocks // Paper - Make item frame map cursor update interval configurable
++                ctx.updateItemFrame(frame);
++            }
++            ctx.sendDirtyEntityData(tracker);
++        }
++
++        if (force || this.tickCount % this.updateInterval == 0 || this.entity.needsSync || this.entity.getEntityData().isDirty()) { // Paper - fix desync when a player is added to the tracker
++            byte yRotn = Mth.packDegrees(this.entity.getYRot());
++            byte xRotn = Mth.packDegrees(this.entity.getXRot());
++            boolean shouldSendRotation = Math.abs(yRotn - this.lastSentYRot) >= 1 || Math.abs(xRotn - this.lastSentXRot) >= 1;
++            if (this.entity.isPassenger()) {
++                if (shouldSendRotation) {
++                    ctx.sendToTrackingPlayers(tracker, new ClientboundMoveEntityPacket.Rot(this.entity.getId(), yRotn, xRotn, this.entity.onGround()));
++                    this.lastSentYRot = yRotn;
++                    this.lastSentXRot = xRotn;
++                }
++
++                this.positionCodec.setBase(this.entity.trackingPosition());
++                ctx.sendDirtyEntityData(tracker);
++                this.wasRiding = true;
++            } else if (this.entity instanceof AbstractMinecart minecart
++                && minecart.getBehavior() instanceof NewMinecartBehavior newMinecartBehavior) {
++                this.leaf$HandleMinecartPosRot(ctx, tracker, newMinecartBehavior, yRotn, xRotn, shouldSendRotation);
++            } else {
++                this.teleportDelay++;
++                Vec3 currentPosition = this.entity.trackingPosition();
++                // Paper start - reduce allocation of Vec3D here
++                Vec3 base = this.positionCodec.base;
++                double vec3_dx = currentPosition.x - base.x;
++                double vec3_dy = currentPosition.y - base.y;
++                double vec3_dz = currentPosition.z - base.z;
++                boolean positionChanged = (vec3_dx * vec3_dx + vec3_dy * vec3_dy + vec3_dz * vec3_dz) >= 7.62939453125E-6D;
++                // Paper end - reduce allocation of Vec3D here
++                Packet<ClientGamePacketListener> packet = null;
++                boolean pos = positionChanged || this.tickCount % 60 == 0;
++                boolean sentPosition = false;
++                boolean sentRotation = false;
++                long xa = this.positionCodec.encodeX(currentPosition);
++                long ya = this.positionCodec.encodeY(currentPosition);
++                long za = this.positionCodec.encodeZ(currentPosition);
++                boolean deltaTooBig = xa < -32768L || xa > 32767L || ya < -32768L || ya > 32767L || za < -32768L || za > 32767L;
++                boolean onGroundChanged = this.wasOnGround != this.entity.onGround();
++                if (force || this.entity.getRequiresPrecisePosition() // Paper - fix desync when a player is added to the tracker
++                    || deltaTooBig
++                    || this.teleportDelay > 400
++                    || this.wasRiding
++                    || onGroundChanged) {
++                    this.wasOnGround = this.entity.onGround();
++                    this.teleportDelay = 0;
++                    packet = ClientboundEntityPositionSyncPacket.of(this.entity);
++                    sentPosition = true;
++                    sentRotation = true;
++                    // Gale start - Airplane - better checking for useless move packets
++                } else {
++                    if (pos || shouldSendRotation || this.entity instanceof AbstractArrow) {
++                        if ((!pos || !shouldSendRotation) && !(this.entity instanceof AbstractArrow)) {
++                            if (pos) {
++                                packet = new ClientboundMoveEntityPacket.Pos(this.entity.getId(), (short) xa, (short) ya, (short) za, this.entity.onGround());
++                                sentPosition = true;
++                            } else if (shouldSendRotation) {
++                                packet = new ClientboundMoveEntityPacket.Rot(this.entity.getId(), yRotn, xRotn, this.entity.onGround());
++                                sentRotation = true;
++                            }
++                        } else {
++                            packet = new ClientboundMoveEntityPacket.PosRot(this.entity.getId(), (short) xa, (short) ya, (short) za, yRotn, xRotn, this.entity.onGround());
++                            sentPosition = true;
++                            sentRotation = true;
++                        }
++                    }
++                }
++                // Gale end - Airplane - better checking for useless move packets
++
++                // SoraPaper - Leaf 0158 intentionally omitted (buggy absolute yaw/pitch check)
++
++                if (this.entity.needsSync || this.trackDelta || this.entity instanceof LivingEntity && ((LivingEntity)this.entity).isFallFlying()) {
++                    Vec3 movement = this.entity.getDeltaMovement();
++                    if (movement != this.lastSentMovement) { // SparklyPaper start - skip distanceToSqr call in ServerEntity#sendChanges if the delta movement hasn't changed
++                        double diff = movement.distanceToSqr(this.lastSentMovement);
++                        if (diff > 1.0E-7 || diff > 0.0 && movement.lengthSqr() == 0.0) {
++                            this.lastSentMovement = movement;
++                            if (this.entity instanceof AbstractHurtingProjectile projectile) {
++                                ctx.sendToTrackingPlayers(tracker, new ClientboundBundlePacket(List.of(
++                                    new ClientboundSetEntityMotionPacket(this.entity.getId(), this.lastSentMovement),
++                                    new ClientboundProjectilePowerPacket(projectile.getId(), projectile.accelerationPower)
++                                )));
++                            } else {
++                                ctx.sendToTrackingPlayers(tracker, new ClientboundSetEntityMotionPacket(this.entity.getId(), this.lastSentMovement));
++                            }
++                        }
++                    } // SparklyPaper end
++                }
++
++                if (packet != null) {
++                    ctx.sendToTrackingPlayers(tracker, packet);
++                }
++
++                ctx.sendDirtyEntityData(tracker);
++                if (sentPosition) {
++                    this.positionCodec.setBase(currentPosition);
++                }
++
++                if (sentRotation) {
++                    this.lastSentYRot = yRotn;
++                    this.lastSentXRot = xRotn;
++                }
++
++                this.wasRiding = false;
++            }
++
++            byte yHeadRot = Mth.packDegrees(this.entity.getYHeadRot());
++            if (Math.abs(yHeadRot - this.lastSentYHeadRot) >= 1) {
++                ctx.sendToTrackingPlayers(tracker, new ClientboundRotateHeadPacket(this.entity, yHeadRot));
++                this.lastSentYHeadRot = yHeadRot;
++            }
++
++            this.entity.needsSync = false;
++            //this.forceStateResync = false; // Paper - fix desync when a player is added to the tracker // move up
++        }
++
++        this.tickCount++;
++        if (this.entity.hurtMarked && !(this.entity instanceof ServerPlayer)) {
++            this.entity.hurtMarked = false;
++            ctx.sendToTrackingPlayersAndSelf(tracker, new ClientboundSetEntityMotionPacket(this.entity));
++        }
++    }
++
++    private void leaf$HandleMinecartPosRot(final org.dreeam.leaf.async.tracker.TrackerCtx ctx, final ChunkMap.TrackedEntity tracker, final NewMinecartBehavior newMinecartBehavior, final byte yRotn, final byte xRotn, final boolean shouldSendRotation) {
++        ctx.sendDirtyEntityData(tracker);
++        if (newMinecartBehavior.lerpSteps.isEmpty()) {
++            Vec3 movement = this.entity.getDeltaMovement();
++            double diff = movement.distanceToSqr(this.lastSentMovement);
++            Vec3 currentPosition = this.entity.trackingPosition();
++            boolean positionChanged = this.positionCodec.delta(currentPosition).lengthSqr() >= 7.6293945E-6F;
++            boolean shouldSendPosition = positionChanged || this.tickCount % 60 == 0;
++            if (shouldSendPosition || shouldSendRotation || diff > 1.0E-7) {
++                ctx.sendToTrackingPlayers(tracker, new ClientboundMoveMinecartPacket(
++                    this.entity.getId(),
++                    List.of(
++                        new NewMinecartBehavior.MinecartStep(
++                            this.entity.position(), this.entity.getDeltaMovement(), this.entity.getYRot(), this.entity.getXRot(), 1.0F
++                        ))));
++            }
++        } else {
++            ctx.sendToTrackingPlayers(tracker, new ClientboundMoveMinecartPacket(this.entity.getId(), List.copyOf(newMinecartBehavior.lerpSteps)));
++            newMinecartBehavior.lerpSteps.clear();
++        }
++
++        this.lastSentYRot = yRotn;
++        this.lastSentXRot = xRotn;
++        this.positionCodec.setBase(this.entity.position());
++    }
++    // Leaf end - Multithreaded tracker
+ 
+     public interface Synchronizer {
+         void sendToTrackingPlayers(Packet<? super ClientGamePacketListener> packet);

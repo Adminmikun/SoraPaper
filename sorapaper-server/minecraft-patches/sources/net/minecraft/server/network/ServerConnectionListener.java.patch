@@ -1,0 +1,11 @@
+--- a/net/minecraft/server/network/ServerConnectionListener.java
++++ b/net/minecraft/server/network/ServerConnectionListener.java
+@@ -74,7 +_,7 @@
+     public void startTcpServerListener(SocketAddress address) throws IOException {
+         // Paper end - Unix domain socket support
+         synchronized (this.channels) {
+-            EventLoopGroupHolder eventLoopGroupHolder = EventLoopGroupHolder.remote(address, this.server.useNativeTransport()); // Paper - Unix domain socket support
++            EventLoopGroupHolder eventLoopGroupHolder = EventLoopGroupHolder.remote(address, this.server.useNativeTransport(), this.server.getCompressionThreshold()); // Paper / SoraPaper - Unix domain socket & guarded io_uring support
+             // Paper start - Warn people with console access that HAProxy is in use.
+             if (io.papermc.paper.configuration.GlobalConfiguration.get().proxies.proxyProtocol) {
+                 LOGGER.warn("Using HAProxy, please ensure the server port is adequately firewalled.");

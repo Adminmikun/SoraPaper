@@ -39,3 +39,15 @@
      }
  
      @Override
+@@ -2961,4 +_,11 @@
+     public void allowPausing(final Plugin plugin, final boolean value) {
+         this.console.addPluginAllowingSleep(plugin.getName(), value);
+     }
++
++    // SoraPaper / Fish start - Parallel World Ticking API
++    @Override
++    public boolean isParallelWorldTickingEnabled() {
++        return dev.soramc.sorapaper.config.SoraStaticConfig.PARALLEL_WORLD_TICKING;
++    }
++    // SoraPaper / Fish end
+ }

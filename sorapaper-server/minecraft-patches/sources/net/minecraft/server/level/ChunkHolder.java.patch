@@ -1,0 +1,34 @@
+--- a/net/minecraft/server/level/ChunkHolder.java
++++ b/net/minecraft/server/level/ChunkHolder.java
+@@ -291,6 +_,31 @@
+             if (this.hasChangedSections) {
+                 List<ServerPlayer> players = this.moonrise$getPlayers(false); // Paper - rewrite chunk system
+ 
++                // SoraPaper start - Anti-Xray-safe mass block change chunk resend
++                if (!players.isEmpty() && level instanceof ServerLevel serverLevel) {
++                    final dev.soramc.sorapaper.config.SoraWorldConfig.WorldSnapshot soraWorldCfg =
++                        dev.soramc.sorapaper.config.SoraWorldConfig.forWorld(serverLevel.getWorld().getName()).get();
++                    if (soraWorldCfg.chunkResendEnabled()) {
++                        int totalChangedBlocks = 0;
++                        for (int i = 0; i < this.changedBlocksPerSection.length; i++) {
++                            final ShortSet sectionSet = this.changedBlocksPerSection[i];
++                            if (sectionSet != null) {
++                                totalChangedBlocks += sectionSet.size();
++                            }
++                        }
++                        if (totalChangedBlocks >= soraWorldCfg.chunkResendBlockThreshold()) {
++                            java.util.Arrays.fill(this.changedBlocksPerSection, null);
++                            this.hasChangedSections = false;
++                            // Always pass modifyBlocks=true so Paper's ChunkPacketBlockControllerAntiXray obfuscates ores before send
++                            final net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket resendPacket =
++                                new net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket(chunk, this.lightEngine, null, null, true);
++                            this.broadcast(players, resendPacket);
++                            return;
++                        }
++                    }
++                }
++                // SoraPaper end - Anti-Xray-safe mass block change chunk resend
++
+                 for (int sectionIndex = 0; sectionIndex < this.changedBlocksPerSection.length; sectionIndex++) {
+                     ShortSet changedBlocks = this.changedBlocksPerSection[sectionIndex];
+                     if (changedBlocks != null) {

@@ -1,0 +1,29 @@
+--- a/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java
++++ b/src/main/java/io/papermc/paper/command/PaperMSPTCommand.java
+@@ -76,6 +_,26 @@
+                 )
+             )
+         );
++        // SoraPaper start - Per-world MSPT display (clean-room GPL-3.0-only)
++        sender.sendMessage(text().content("Per-world tick times ").color(GOLD)
++            .append(text("(avg/min/max, 5s, 10s, 1m):", GRAY)));
++        for (final net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
++            final List<Component> worldTimes = new ArrayList<>(9);
++            worldTimes.addAll(eval(level.sorapaper$tickTimes5s));
++            worldTimes.addAll(eval(level.sorapaper$tickTimes10s));
++            worldTimes.addAll(eval(level.sorapaper$tickTimes1m));
++            sender.sendMessage(text("  ◴ ", GOLD)
++                .append(text(level.getWorld().getName() + ": ", YELLOW))
++                .append(text().color(GRAY)
++                    .append(
++                        worldTimes.get(0), SLASH, worldTimes.get(1), SLASH, worldTimes.get(2), text(", ", YELLOW),
++                        worldTimes.get(3), SLASH, worldTimes.get(4), SLASH, worldTimes.get(5), text(", ", YELLOW),
++                        worldTimes.get(6), SLASH, worldTimes.get(7), SLASH, worldTimes.get(8)
++                    )
++                )
++            );
++        }
++        // SoraPaper end - Per-world MSPT display
+         return Command.SINGLE_SUCCESS;
+     }
+ 
