@@ -1,0 +1,195 @@
+# ==============================================================================
+# SoraPaper Preset: SoraMC Default (7 Threads Ryzen 9 9950X / 20 GB Pterodactyl)
+# ==============================================================================
+# Copy to: config/sorapaper.yml
+#
+# Target Environment:
+#   - Backend: Pterodactyl container (7 CPU threads / 700% CFS quota, 20 GB RAM)
+#   - Proxy:   Velocity 4.4.1 (modern forwarding, compression-level=1) +
+#              Geyser-Velocity + Floodgate (empty username-prefix)
+#   - Plugins: ~96-98 plugins (Vulcan, EliteMobs, UltraCosmetics, SoraPet,
+#              GriefPrevention, CoreProtect, SmartSpawner, BreweryX, Skript...)
+#
+# Companion Server Config Invariants (DO NOT BREAK):
+#   - server.properties:         online-mode=false
+#                                network-compression-threshold=-1
+#   - config/paper-global.yml:   proxies.velocity.enabled: true
+#                                proxies.velocity.online-mode: true
+#                                chunk-system.io-threads: 1
+#                                chunk-system.worker-threads: 2
+#   - config/paper-world-defaults.yml:
+#                                entities.spawning.per-player-mob-spawns: true
+#                                entities.spawning.alt-item-despawn-rate.enabled: false
+#   - spigot.yml:                world-settings.default.item-despawn-rate: 6000
+#                                world-settings.default.merge-radius.item: 1.0
+# ==============================================================================
+
+config-version: 1
+
+deployment:
+  # "proxy" (behind Velocity: backend compression=-1, lean Netty I/O threads)
+  # "standalone" (direct internet: native libdeflate enabled, higher Netty threads)
+  mode: proxy
+  # Local Bedrock detection via Floodgate UUID prefix (zero proxy roundtrip)
+  bedrock-uuid-prefix: "00000000-0000-0000-"
+
+threads:
+  # 0 = physical-core auto-sizing with anti-oversubscription cap; >0 = fixed count
+  # Budget tuned for 7-thread Pterodactyl CFS quota (leaves headroom for Main Tick + G1GC + plugins)
+  moonrise-io: 1
+  moonrise-worker: 2
+  netty-io: 2
+  async-mob-spawning: 1
+  async-pathfinding: 1
+  async-entity-tracker: 2
+  parallel-world-ticking: 2
+
+opt:
+  skip-delta-distance-check: true
+  lithium-sleeping-block-entities: true
+  # 0 = disabled (Lithium Sleeping BE optimizes hoppers with 100% vanilla sorter parity;
+  # if >0, only throttles push attempts and NEVER blocks suckInItems)
+  hopper-full-push-cooldown-ticks: 0
+  # Keep false to prevent BlockPos aliasing with 31-36 datapacks / AeternumSeasons / NMS hooks
+  mutable-blockpos-random-tick: false
+  c2me-density-compiler: true
+  path-type-cache-size: 32768
+  faster-random:
+    enabled: true
+    # Keep false to preserve vanilla terrain/structure seed parity
+    use-for-worldgen: false
+  # Opt-in only after verifying /proc/cpuinfo AVX2/AVX-512 inside Pterodactyl + --add-modules=jdk.incubator.vector
+  simd-vector-api: false
+
+ai:
+  dab:
+    enabled: true
+    start-distance: 12
+    max-tick-freq: 20
+    activation-dist-mod: 8
+    dont-enable-if-in-water: true
+    # Protects EliteMobs bosses, MythicMobs, and custom PDC entities (SoraPet)
+    exempt-named-and-pdc-entities: true
+    blacklisted-entities:
+      # REQUIRED: preserves Allay item sorters and farms beyond 12 blocks
+      - minecraft:allay
+      - minecraft:villager
+      - minecraft:axolotl
+      - minecraft:hoglin
+      - minecraft:zombified_piglin
+      - minecraft:goat
+
+async:
+  mob-spawning:
+    # Requires paper-world-defaults.yml: per-player-mob-spawns: true
+    enabled: true
+  pathfinding:
+    # Keep false at 30-50 players with tight mob caps (monsters: 24, sim-dist: 4);
+    # enable in staging only if Spark shows pathfinding > 8% of tick
+    enabled: false
+    queue-size: 256
+    # NEVER use FLUSH_ALL (drains backlog onto Main Thread and causes huge MSPT spikes)
+    reject-policy: CALLER_RUNS
+    # Short paths <= 8 blocks execute sync on 32K PathTypeCache (avoids snapshot overhead)
+    min-async-distance: 8
+    max-visited-nodes: 200
+  entity-tracker:
+    # Built with post-entity-tick barrier (0270+0331), FIFO drain, auto Citizens compat & timeout;
+    # keep false until Spark proves ChunkMap#updatePlayers > 15% and PacketEvents/Geyser staging passes
+    enabled: false
+    queue-size: 1024
+    tick-end-timeout-ms: 5000
+    protocol-lib-bundle-fix: false
+  parallel-world-ticking:
+    # HARD OFF on SoraMC chill: Overworld dominates tick time, 7-thread budget is tight,
+    # and ~98 plugins (Skript, SoraTeam, GriefPrevention, AuctionHouse) share cross-world state
+    enabled: false
+    timeout-ms: 30000
+    unsafe-read-policy: STRICT
+
+network:
+  # Separate from priority-flush: uses Netty SingleThreadEventLoop#lazyExecute for batched writes.
+  # LeafMC docs warn lazyExecute is incompatible with ProtocolLib / heavy packet-hook plugins —
+  # set false if using ProtocolLib while keeping priority-flush.enabled: true.
+  lazy-execute-non-flush: true
+  priority-flush:
+    # Immediately flushes Vulcan Ping, KeepAlive, PvP Damage/Self-Knockback, TP, Litematica BlockChangedAck,
+    # and DeluxeMenus/Container packets; batches chunks/light/metadata/particles until tick end
+    enabled: true
+  io-uring:
+    # Keep epoll default inside Pterodactyl Docker containers (seccomp-safe).
+    # Netty io_uring REQUIRES use-native-transport=true AND network-compression-threshold=-1
+    # (auto-falls back to epoll with a warning if compression is active).
+    enabled: false
+  # Used only when deployment.mode = standalone
+  standalone-compression-threshold: 256
+  standalone-compression-level: 4
+
+fps:
+  reduce-useless-packets:
+    # Safe trio ONLY (Airplane 0016 + Lithium equipment 0241 + Slice foreign metadata Sakura 0007);
+    # NEVER drops ServerPlayer pos/rot/motion (100% Vulcan & Geyser safe)
+    enabled: true
+  tracking-range:
+    # Separates decoration from projectiles so PvP arrows/TNT/Enderpearls never pop in/out
+    players: 48
+    projectiles: 64
+    monsters: 48
+    animals: 48
+    display: 48
+    decoration: 32
+    items: 28
+  chunk-caps:
+    item-frame: 96
+    armor-stand: 96
+    falling-block: 64
+    # -1 = disabled: preserves survival chest/sorter storage halls and Litematica builds
+    chest: -1
+    sign: -1
+    banner: -1
+    exempt-foreign-pdc: true
+  chunk-resend:
+    enabled: true
+    # >= 512 changed blocks/tick in 1 chunk -> atomic Anti-Xray-filtered LevelChunkWithLight packet
+    block-change-threshold: 512
+  particle-throttle:
+    enabled: true
+    # < 16 blocks: 100% fidelity (UltraCosmetics self-view + EliteMobs boss telegraphs)
+    full-fidelity-distance: 16.0
+    hard-cap-distance: 32.0
+    max-per-tick-java: 60
+    # Stricter Bedrock budget via local Floodgate UUID prefix (scales count >= 1 instead of dropping telegraphs)
+    max-per-tick-bedrock: 30
+    exempt-particles:
+      - minecraft:dragon_breath
+      - minecraft:sonic_boom
+
+adaptive-scaler:
+  enabled: true
+  check-interval-ticks: 100
+  degrade-mspt: 38.0
+  degrade-p95-mspt: 48.0
+  recover-mspt: 28.0
+  recover-p95-mspt: 36.0
+  degrade-cooldown-seconds: 10
+  recover-cooldown-seconds: 45
+  revert-increase-if-overloaded: true
+  use-per-world-mspt: true
+  # Stage 1: shrink low-priority tracking range (Items/XP/ArmorStand/Marker only; Players/Projectiles/Allay exempt)
+  tracking-scale:
+    enabled: true
+    min-multiplier: 0.65
+    step-down: 0.10
+    step-up: 0.05
+  # Stage 2: shrink simulation-distance when tracking-scale hits floor
+  simulation-distance:
+    enabled: true
+    min: 3
+    max: 4
+    step-down: 1
+    step-up: 1
+  # Stage 3: optional view-distance scaling (disabled by default on SoraMC)
+  view-distance:
+    enabled: false
+    min: 6
+    max: 7

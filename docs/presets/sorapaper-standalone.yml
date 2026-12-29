@@ -1,0 +1,158 @@
+# ==============================================================================
+# SoraPaper Preset: Standalone Server (No Velocity Proxy)
+# ==============================================================================
+# Copy to: config/sorapaper.yml
+#
+# Target Environment:
+#   - Single public Paper 26.2 server directly exposed to players (no Velocity/Bungee)
+#   - Compression handled natively on-server via velocity-native (libdeflate)
+#   - Optional Geyser-Spigot + Floodgate-Spigot installed directly on backend
+#
+# Companion Server Config (IMPORTANT SECURITY & NETWORK CHECKS):
+#   - server.properties:         online-mode=true
+#                                network-compression-threshold=256
+#   - config/paper-global.yml:   proxies.velocity.enabled: false
+#   - spigot.yml:                settings.bungeecord: false
+#   - config/paper-world-defaults.yml:
+#                                entities.spawning.per-player-mob-spawns: true
+# ==============================================================================
+
+config-version: 1
+
+deployment:
+  # "standalone": enables native libdeflate compression settings & higher Netty I/O concurrency
+  mode: standalone
+  # Still detects Floodgate-Spigot Bedrock players locally with zero reflection/API overhead
+  bedrock-uuid-prefix: "00000000-0000-0000-"
+
+threads:
+  # 0 = auto-size from physical cores with anti-oversubscription ceiling; override if containerized
+  moonrise-io: 1
+  moonrise-worker: 2
+  # Higher Netty I/O thread count than proxy mode because server performs TLS/encryption + libdeflate compression
+  netty-io: 4
+  async-mob-spawning: 1
+  async-pathfinding: 1
+  async-entity-tracker: 2
+  parallel-world-ticking: 2
+
+opt:
+  skip-delta-distance-check: true
+  lithium-sleeping-block-entities: true
+  hopper-full-push-cooldown-ticks: 0
+  mutable-blockpos-random-tick: false
+  c2me-density-compiler: true
+  path-type-cache-size: 32768
+  faster-random:
+    enabled: true
+    use-for-worldgen: false
+  simd-vector-api: false
+
+ai:
+  dab:
+    enabled: true
+    start-distance: 12
+    max-tick-freq: 20
+    activation-dist-mod: 8
+    dont-enable-if-in-water: true
+    exempt-named-and-pdc-entities: true
+    blacklisted-entities:
+      - minecraft:allay
+      - minecraft:villager
+      - minecraft:axolotl
+      - minecraft:hoglin
+      - minecraft:zombified_piglin
+      - minecraft:goat
+
+async:
+  mob-spawning:
+    enabled: true
+  pathfinding:
+    enabled: false
+    queue-size: 256
+    reject-policy: CALLER_RUNS
+    min-async-distance: 8
+    max-visited-nodes: 200
+  entity-tracker:
+    enabled: false
+    queue-size: 1024
+    tick-end-timeout-ms: 5000
+    protocol-lib-bundle-fix: false
+  parallel-world-ticking:
+    enabled: false
+    timeout-ms: 30000
+    unsafe-read-policy: STRICT
+
+network:
+  # Netty SingleThreadEventLoop#lazyExecute for non-flush batched writes;
+  # set false if running ProtocolLib / heavy packet-hook plugins (keeps priority-flush active)
+  lazy-execute-non-flush: true
+  priority-flush:
+    enabled: true
+  io-uring:
+    # KEEP FALSE in standalone mode when compression is active:
+    # Netty io_uring requires use-native-transport=true AND network-compression-threshold=-1
+    # (SoraPaper warns and falls back to epoll if network-compression-threshold != -1)
+    enabled: false
+  # Active in standalone mode: native libdeflate threshold (bytes) & compression level (1-9; 4 balances CPU vs bandwidth)
+  standalone-compression-threshold: 256
+  standalone-compression-level: 4
+
+fps:
+  reduce-useless-packets:
+    enabled: true
+  tracking-range:
+    players: 48
+    projectiles: 64
+    monsters: 48
+    animals: 48
+    display: 48
+    decoration: 32
+    items: 28
+  chunk-caps:
+    item-frame: 96
+    armor-stand: 96
+    falling-block: 64
+    chest: -1
+    sign: -1
+    banner: -1
+    exempt-foreign-pdc: true
+  chunk-resend:
+    enabled: true
+    block-change-threshold: 512
+  particle-throttle:
+    enabled: true
+    full-fidelity-distance: 16.0
+    hard-cap-distance: 32.0
+    max-per-tick-java: 60
+    max-per-tick-bedrock: 30
+    exempt-particles:
+      - minecraft:dragon_breath
+      - minecraft:sonic_boom
+
+adaptive-scaler:
+  enabled: true
+  check-interval-ticks: 100
+  degrade-mspt: 38.0
+  degrade-p95-mspt: 48.0
+  recover-mspt: 28.0
+  recover-p95-mspt: 36.0
+  degrade-cooldown-seconds: 10
+  recover-cooldown-seconds: 45
+  revert-increase-if-overloaded: true
+  use-per-world-mspt: true
+  tracking-scale:
+    enabled: true
+    min-multiplier: 0.65
+    step-down: 0.10
+    step-up: 0.05
+  simulation-distance:
+    enabled: true
+    min: 4
+    max: 6
+    step-down: 1
+    step-up: 1
+  view-distance:
+    enabled: false
+    min: 6
+    max: 10

@@ -1,0 +1,173 @@
+# ==============================================================================
+# SoraPaper Preset: High-Concurrency Proxy Backend (300-500 Players)
+# ==============================================================================
+# Copy to: config/sorapaper.yml
+#
+# Target Environment:
+#   - Dedicated Bare-Metal / VDS: 16 physical cores (32 threads, e.g. Ryzen 9 9950X / EPYC),
+#     32-64 GB RAM (Generational ZGC + JEP 519 Compact Object Headers)
+#   - Proxy:   Velocity 4.4.1 (minimum 4-8 vCPU, 4-8 GB heap for 300-500 players + Geyser)
+#              using modern forwarding and edge libdeflate compression
+#   - Note:    For 500+ players in ONE single survival world, single-thread Main Tick limits
+#              still apply — pair this preset with Velocity horizontal sharding (Spawn /
+#              Survival-1 / Survival-2 / Dungeon) or Folia when single-world MSPT approaches 45ms.
+#
+# Companion Server Config:
+#   - server.properties:         online-mode=false
+#                                network-compression-threshold=-1
+#   - config/paper-global.yml:   proxies.velocity.enabled: true
+#                                proxies.velocity.online-mode: true
+#                                chunk-system.io-threads: 2
+#                                chunk-system.worker-threads: 4
+#   - config/paper-world-defaults.yml:
+#                                entities.spawning.per-player-mob-spawns: true
+# ==============================================================================
+
+config-version: 1
+
+deployment:
+  mode: proxy
+  bedrock-uuid-prefix: "00000000-0000-0000-"
+
+threads:
+  # Sized for 16 physical cores (32 logical threads) leaving 1 full physical core (2 SMT siblings)
+  # isolated for the Main Tick Thread + generous headroom for Generational ZGC concurrent workers
+  moonrise-io: 2
+  moonrise-worker: 4
+  netty-io: 6
+  async-mob-spawning: 1
+  async-pathfinding: 2
+  async-entity-tracker: 4
+  parallel-world-ticking: 2
+
+opt:
+  skip-delta-distance-check: true
+  lithium-sleeping-block-entities: true
+  hopper-full-push-cooldown-ticks: 0
+  # Keep false unless all installed plugins & datapacks have been audited against BlockPos aliasing
+  mutable-blockpos-random-tick: false
+  c2me-density-compiler: true
+  path-type-cache-size: 32768
+  faster-random:
+    enabled: true
+    use-for-worldgen: false
+  # Benchmark before enabling (Zen 5 9950X AVX-512 is penalty-free; requires --add-modules=jdk.incubator.vector)
+  simd-vector-api: false
+
+ai:
+  dab:
+    enabled: true
+    start-distance: 12
+    max-tick-freq: 20
+    activation-dist-mod: 7
+    dont-enable-if-in-water: true
+    exempt-named-and-pdc-entities: true
+    blacklisted-entities:
+      - minecraft:allay
+      - minecraft:villager
+      - minecraft:axolotl
+      - minecraft:hoglin
+      - minecraft:zombified_piglin
+      - minecraft:goat
+
+async:
+  mob-spawning:
+    enabled: true
+  pathfinding:
+    # Enabled for 300-500p scale; short paths <= 8 blocks still execute fast & sync on PathTypeCache 32K
+    enabled: true
+    queue-size: 512
+    reject-policy: CALLER_RUNS
+    min-async-distance: 8
+    max-visited-nodes: 200
+  entity-tracker:
+    # STAGING GRADUATION GUIDE:
+    # Keep false on initial deploy. Flip to true ONLY when Spark shows ChunkMap#updatePlayers > 15-20%
+    # of tick AND your full plugin stack (PacketEvents/Citizens/Geyser/Vulcan) passes a 2-4h bot soak
+    # with zero ConcurrentModificationException or Bedrock desyncs.
+    enabled: false
+    queue-size: 1024
+    tick-end-timeout-ms: 5000
+    protocol-lib-bundle-fix: false
+  parallel-world-ticking:
+    # STAGING GRADUATION GUIDE:
+    # Keep false unless Spark proves >= 2 worlds share heavy comparable load (e.g., Overworld 22ms +
+    # Resource World 20ms). ALWAYS stage under unsafe-read-policy: STRICT first; never use BUFFERED
+    # if economy/vault/trade plugins touch cross-world state (1-tick deferral dupe risk).
+    enabled: false
+    timeout-ms: 30000
+    unsafe-read-policy: STRICT
+
+network:
+  # Netty SingleThreadEventLoop#lazyExecute for non-flush batched writes;
+  # set false if running ProtocolLib / heavy packet-hook plugins (keeps priority-flush active)
+  lazy-execute-non-flush: true
+  priority-flush:
+    enabled: true
+  io-uring:
+    # Opt-in on bare-metal Linux kernel >= 5.15 after verifying RLIMIT_MEMLOCK & seccomp;
+    # REQUIRES use-native-transport=true AND network-compression-threshold=-1 (proxy mode)
+    enabled: false
+  standalone-compression-threshold: 256
+  standalone-compression-level: 4
+
+fps:
+  reduce-useless-packets:
+    enabled: true
+  tracking-range:
+    players: 48
+    projectiles: 64
+    monsters: 44
+    animals: 44
+    display: 48
+    decoration: 28
+    items: 24
+  chunk-caps:
+    item-frame: 64
+    armor-stand: 64
+    falling-block: 64
+    chest: -1
+    sign: -1
+    banner: -1
+    exempt-foreign-pdc: true
+  chunk-resend:
+    enabled: true
+    block-change-threshold: 512
+  particle-throttle:
+    enabled: true
+    full-fidelity-distance: 16.0
+    hard-cap-distance: 32.0
+    max-per-tick-java: 50
+    max-per-tick-bedrock: 25
+    exempt-particles:
+      - minecraft:dragon_breath
+      - minecraft:sonic_boom
+
+adaptive-scaler:
+  enabled: true
+  check-interval-ticks: 100
+  degrade-mspt: 36.0
+  degrade-p95-mspt: 46.0
+  recover-mspt: 26.0
+  recover-p95-mspt: 34.0
+  degrade-cooldown-seconds: 10
+  recover-cooldown-seconds: 45
+  revert-increase-if-overloaded: true
+  use-per-world-mspt: true
+  tracking-scale:
+    enabled: true
+    min-multiplier: 0.65
+    step-down: 0.10
+    step-up: 0.05
+  # Wide adaptive simulation-distance window (3..8) absorbs sudden player spikes gracefully
+  simulation-distance:
+    enabled: true
+    min: 3
+    max: 8
+    step-down: 1
+    step-up: 1
+  # Stage 3 view-distance fallback enabled for 300-500p bursts (6..10)
+  view-distance:
+    enabled: true
+    min: 6
+    max: 10
