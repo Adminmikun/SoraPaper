@@ -194,7 +194,7 @@
      }
  
      public static void entityInside(final Level level, final BlockPos pos, final BlockState blockState, final Entity entity, final HopperBlockEntity hopper) {
-@@ -776,4 +_,810 @@
+@@ -776,4 +_,827 @@
      protected AbstractContainerMenu createMenu(final int containerId, final Inventory inventory) {
          return new HopperMenu(containerId, inventory, this);
      }
@@ -861,6 +861,7 @@
 +            );
 +
 +        skipPushModeEventFire = skipHopperEvents;
++        boolean cancelledByEvent = false;
 +        //noinspection ConstantConditions
 +        if (!(hopperBlockEntity.insertInventory == insertInventory && hopperBlockEntity.insertStackList.getFullSlots() == hopperBlockEntity.insertStackList.size())) {
 +            Direction fromDirection = hopperBlockEntity.facing.getOpposite();
@@ -873,10 +874,15 @@
 +                    boolean eventReplaced = false;
 +                    if (!skipPushModeEventFire && canTakeItemFromContainer(insertInventory, hopperBlockEntity, origStack, i, Direction.DOWN)) {
 +                        final int originalItemCount = origStack.getCount();
++                        final ItemStack movedItem;
 +                        origStack.setCount(1);
-+                        ItemStack movedItem = callPushMoveEvent(insertInventory, origStack, hopperBlockEntity);
-+                        origStack.setCount(originalItemCount);
-+                        if (movedItem == null) { // cancelled
++                        try {
++                            movedItem = callPushMoveEvent(insertInventory, origStack, hopperBlockEntity);
++                        } finally {
++                            origStack.setCount(originalItemCount);
++                        }
++                        if (movedItem == null) { // cancelled — do not fall through into full-container cooldown/modCount cache
++                            cancelledByEvent = true;
 +                            break;
 +                        }
 +                        if (movedItem != origStack) {
@@ -913,18 +919,23 @@
 +                }
 +            }
 +        }
-+        // SoraPaper start - dedicated push-only cooldown when target container is full under Lithium path (default 0 = disabled; never touches shared cooldownTime)
-+        if (hopperStackList.getOccupiedSlots() > 0) {
-+            final int pushCooldown = dev.soramc.sorapaper.config.SoraWorldConfig.forWorld(world.getWorld().getName()).hopperFullPushCooldownTicks();
++        // SoraPaper start - dedicated push-only cooldown when target container is full under Lithium path (default 0 = disabled; skipped on cancelled events)
++        if (!cancelledByEvent && hopperStackList.getOccupiedSlots() > 0) {
++            final int configuredCooldown = dev.soramc.sorapaper.config.SoraWorldConfig.forWorld(world.getWorld().getName()).hopperFullPushCooldownTicks();
++            final int pushCooldown = dev.soramc.sorapaper.perf.HopperMoveEventGuard.resolveFullPushCooldownTicks(
++                false, hopperStackList.getOccupiedSlots(), configuredCooldown
++            );
 +            if (pushCooldown > 0) {
 +                hopperBlockEntity.sorapaper$pushCooldown = pushCooldown;
 +            }
 +        }
-+        // SoraPaper end
-+        hopperBlockEntity.myModCountAtLastInsert = hopperStackList.getModCount();
-+        if (hopperBlockEntity.insertStackList != null) {
-+            hopperBlockEntity.insertStackListModCount = hopperBlockEntity.insertStackList.getModCount();
++        if (dev.soramc.sorapaper.perf.HopperMoveEventGuard.shouldCacheFailedPushModCount(cancelledByEvent)) {
++            hopperBlockEntity.myModCountAtLastInsert = hopperStackList.getModCount();
++            if (hopperBlockEntity.insertStackList != null) {
++                hopperBlockEntity.insertStackListModCount = hopperBlockEntity.insertStackList.getModCount();
++            }
 +        }
++        // SoraPaper end
 +        return false;
 +    }
 +
@@ -960,9 +971,13 @@
 +                ItemStack eventReplacedStack = null;
 +                if (!skipPullModeEventFire) {
 +                    final int originalItemCount = origStack.getCount();
++                    final ItemStack movedItem;
 +                    origStack.setCount(1);
-+                    ItemStack movedItem = callPullMoveEvent(to, from, origStack);
-+                    origStack.setCount(originalItemCount);
++                    try {
++                        movedItem = callPullMoveEvent(to, from, origStack);
++                    } finally {
++                        origStack.setCount(originalItemCount);
++                    }
 +                    if (movedItem == null) { // cancelled
 +                        return true;
 +                    }
@@ -972,7 +987,9 @@
 +                }
 +                //calling removeStack is necessary due to its side effects (markDirty in LootableContainerBlockEntity)
 +                ItemStack takenItem = from.removeItem(fromSlot, 1);
-+                assert !takenItem.isEmpty();
++                if (dev.soramc.sorapaper.perf.HopperMoveEventGuard.shouldSkipEmptyTakenStack(takenItem.isEmpty())) {
++                    continue;
++                }
 +                final boolean transferSuccess;
 +                if (eventReplacedStack != null) {
 +                    transferSuccess = eventReplacedStack.isEmpty()
