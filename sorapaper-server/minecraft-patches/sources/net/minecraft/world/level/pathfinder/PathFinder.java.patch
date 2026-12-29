@@ -16,21 +16,32 @@
          this.nodeEvaluator = nodeEvaluator;
          this.maxVisitedNodes = maxVisitedNodes;
      }
-@@ -49,26 +_,87 @@
+@@ -49,26 +_,103 @@
          final float maxVisitedNodesMultiplier
      ) {
          this.openSet.clear();
 -        this.nodeEvaluator.prepare(level, entity);
 -        Node from = this.nodeEvaluator.getStart();
+-        if (from == null) {
 +        // Kaiiju / SoraPaper start - petal - async path processing with short-path sync guard
 +        if (targets.isEmpty()) {
-+            return null;
-+        }
+             return null;
+         }
+-
+-        // Paper start - Perf: remove streams and optimize collection
+-        List<Map.Entry<Target, BlockPos>> tos = Lists.newArrayList();
+-        for (BlockPos pos : targets) {
+-            tos.add(new java.util.AbstractMap.SimpleEntry<>(this.nodeEvaluator.getTarget(pos.getX(), pos.getY(), pos.getZ()), pos));
+-        }
+-        // Paper end - Perf: remove streams and optimize collection
+-        Path path = this.findPath(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
+-        this.nodeEvaluator.done();
+-        return path;
++        final BlockPos startPos = dev.soramc.sorapaper.async.AsyncPathCleanupHelper.snapshotStartPos(entity.blockPosition());
 +        boolean runAsync = this.nodeEvaluatorGenerator != null && dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING;
 +        if (runAsync) {
 +            final int minDistSqr = dev.soramc.sorapaper.config.SoraRuntimeConfig.get().asyncPathfindingMinDistanceSquared();
 +            if (minDistSqr > 0) {
-+                final BlockPos startPos = entity.blockPosition();
 +                double furthestDistSqr = 0.0;
 +                for (final BlockPos targetPos : targets) {
 +                    final double distSqr = startPos.distSqr(targetPos);
@@ -44,30 +55,39 @@
 +            }
 +        }
 +        // Use a generated evaluator if running async; otherwise run sync on main thread
-+        NodeEvaluator nodeEvaluator = !runAsync
++        final NodeEvaluator nodeEvaluator = !runAsync
 +            ? this.nodeEvaluator
 +            : org.dreeam.leaf.async.path.NodeEvaluatorCache.takeNodeEvaluator(this.nodeEvaluatorGenerator, this.nodeEvaluator);
-+        nodeEvaluator.prepare(level, entity);
-+        if (runAsync) nodeEvaluator.leaf$prepareAsync(); // Snapshot mob state on main thread
-+        Node from = nodeEvaluator.getStart();
-         if (from == null) {
-+            if (runAsync) {
-+                org.dreeam.leaf.async.path.NodeEvaluatorCache.removeNodeEvaluator(nodeEvaluator);
++        final Node from;
++        final List<Map.Entry<Target, BlockPos>> tos;
++        try {
++            nodeEvaluator.prepare(level, entity);
++            if (runAsync) nodeEvaluator.leaf$prepareAsync(); // Snapshot mob state on main thread
++            from = nodeEvaluator.getStart();
++            if (from == null) {
++                if (runAsync) {
++                    dev.soramc.sorapaper.async.AsyncPathCleanupHelper.discardBrokenEvaluator(nodeEvaluator);
++                } else {
++                    nodeEvaluator.done();
++                }
++                // Kaiiju / SoraPaper end - petal - async path processing
++                return null;
 +            }
-+            // Kaiiju / SoraPaper end - petal - async path processing
-             return null;
-         }
- 
-         // Paper start - Perf: remove streams and optimize collection
-         List<Map.Entry<Target, BlockPos>> tos = Lists.newArrayList();
-         for (BlockPos pos : targets) {
--            tos.add(new java.util.AbstractMap.SimpleEntry<>(this.nodeEvaluator.getTarget(pos.getX(), pos.getY(), pos.getZ()), pos));
-+            tos.add(new java.util.AbstractMap.SimpleEntry<>(nodeEvaluator.getTarget(pos.getX(), pos.getY(), pos.getZ()), pos)); // Kaiiju - petal - async path processing - handle nodeEvaluatorGenerator
-         }
-         // Paper end - Perf: remove streams and optimize collection
--        Path path = this.findPath(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
--        this.nodeEvaluator.done();
--        return path;
++
++            // Paper start - Perf: remove streams and optimize collection
++            tos = Lists.newArrayListWithExpectedSize(targets.size());
++            for (BlockPos pos : targets) {
++                tos.add(new java.util.AbstractMap.SimpleEntry<>(nodeEvaluator.getTarget(pos.getX(), pos.getY(), pos.getZ()), pos)); // Kaiiju - petal - async path processing - handle nodeEvaluatorGenerator
++            }
++            // Paper end - Perf: remove streams and optimize collection
++        } catch (Throwable earlyFailure) {
++            if (runAsync) {
++                dev.soramc.sorapaper.async.AsyncPathCleanupHelper.discardBrokenEvaluator(nodeEvaluator);
++            } else {
++                nodeEvaluator.done();
++            }
++            throw earlyFailure;
++        }
 +        // Kaiiju / SoraPaper start - petal - async path processing
 +        if (!runAsync) {
 +            Path path = this.findPath(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
@@ -78,6 +98,9 @@
 +        final int configuredMaxNodes = dev.soramc.sorapaper.config.SoraRuntimeConfig.get().asyncPathfindingMaxVisitedNodes();
 +        final int maxVisitedNodes = Math.min(this.maxVisitedNodes, configuredMaxNodes);
 +        final BooleanSupplier captureDebug = this.captureDebug;
++        final String entityDesc = dev.soramc.sorapaper.async.AsyncPathCleanupHelper.formatEntitySnapshot(
++            entity.getType().toShortString(), entity.getId(), startPos
++        );
 +        return new org.dreeam.leaf.async.path.AsyncPath(this, Lists.newArrayList(), targets, finder -> {
 +            try {
 +                nodeEvaluator.invalidateCache();
@@ -88,8 +111,8 @@
 +                    captureDebug,
 +                    from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
 +            } catch (Exception e) {
-+                org.dreeam.leaf.async.path.AsyncPathProcessor.LOGGER.error("{}", entity, e);
-+                return new net.minecraft.world.level.pathfinder.Path(List.of(), entity.blockPosition(), false);
++                org.dreeam.leaf.async.path.AsyncPathProcessor.LOGGER.error("Async pathfinding failed for {}", entityDesc, e);
++                return new net.minecraft.world.level.pathfinder.Path(List.of(), startPos, false);
 +            } finally {
 +                nodeEvaluator.done();
 +                nodeEvaluator.clearNodes();
