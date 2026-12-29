@@ -123,7 +123,7 @@ class SoraLevelLifecycleHelperTest {
     }
 
     @Test
-    void awaitExecutorTerminationHandlesFailedAndCancelledFuturesCleanly() {
+    void awaitExecutorTerminationHandlesFailedAndCancelledFuturesCleanly() throws Exception {
         final ExecutorService exec = Executors.newSingleThreadExecutor();
         final Future<?> failedFuture = exec.submit(() -> {
             throw new IllegalStateException("simulated world tick failure");
@@ -137,5 +137,28 @@ class SoraLevelLifecycleHelperTest {
         assertTrue(finished, "An exceptionally completed future with terminated executor has no active worker");
         assertTrue(exec.isTerminated(), "Executor must still shut down cleanly after future exception");
         assertTrue(errors.isEmpty(), "Completed failed future teardown within deadline must not emit timeout error");
+
+        // Real future.cancel(true) case: cancelled future + clean executor shutdown must return true with 0 errors
+        final CountDownLatch started = new CountDownLatch(1);
+        final CountDownLatch block = new CountDownLatch(1);
+        final ExecutorService cancelExec = Executors.newSingleThreadExecutor();
+        final Future<?> cancelledFuture = cancelExec.submit(() -> {
+            started.countDown();
+            try {
+                block.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                // Exits cleanly when cancelled via cancel(true)
+            }
+        });
+        assertTrue(started.await(2, TimeUnit.SECONDS));
+        assertTrue(cancelledFuture.cancel(true), "Future cancellation should succeed");
+
+        final boolean cancelFinished = SoraLevelLifecycleHelper.awaitExecutorTermination(
+            cancelledFuture, cancelExec, 2_000L, "minecraft:cancelled_world", errors::add
+        );
+
+        assertTrue(cancelFinished, "A cancelled future whose executor terminates cleanly must return true");
+        assertTrue(cancelExec.isTerminated(), "Executor must be terminated after cancelled future teardown");
+        assertTrue(errors.isEmpty(), "Cleanly cancelled future teardown within deadline must not emit timeout error");
     }
 }

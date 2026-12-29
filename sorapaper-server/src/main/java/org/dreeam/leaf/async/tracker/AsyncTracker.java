@@ -45,10 +45,15 @@ public final class AsyncTracker {
         THREAD_NAME
     ) : null;
 
+    private static final long UNDRAINED_WARN_INTERVAL_NS = java.util.concurrent.TimeUnit.SECONDS.toNanos(10L);
+
     private final ServerLevel world;
     private volatile Future<TrackerCtx> @Nullable [] fut;
     private volatile Future<TrackerCtx> @Nullable [] inFlightTimedOut;
     private final TrackerCtx local;
+    private boolean hasLoggedUndrainedWarn;
+    private long lastUndrainedWarnNs;
+    private long suppressedUndrainedWarns;
 
     public AsyncTracker(ServerLevel world) {
         this.world = world;
@@ -91,6 +96,30 @@ public final class AsyncTracker {
         return false;
     }
 
+    private void warnUndrainedRunningBatchRateLimited(final ServerLevel world) {
+        final long now = System.nanoTime();
+        if (!this.hasLoggedUndrainedWarn) {
+            this.hasLoggedUndrainedWarn = true;
+            this.lastUndrainedWarnNs = now;
+            this.suppressedUndrainedWarns = 0L;
+            MinecraftServer.LOGGER.warn(
+                "[SoraPaper] Skipping async tracker launch for {} because previous batch is still running and undrained.",
+                world.dimension().identifier()
+            );
+        } else if (now - this.lastUndrainedWarnNs >= UNDRAINED_WARN_INTERVAL_NS) {
+            final long suppressed = this.suppressedUndrainedWarns;
+            this.lastUndrainedWarnNs = now;
+            this.suppressedUndrainedWarns = 0L;
+            MinecraftServer.LOGGER.warn(
+                "[SoraPaper] Skipping async tracker launch for {} because previous batch is still running and undrained ({} similar skips suppressed).",
+                world.dimension().identifier(),
+                suppressed
+            );
+        } else {
+            this.suppressedUndrainedWarns++;
+        }
+    }
+
     public void tick(ServerLevel world, ReferenceList<Entity> trackerEntities) {
         handlePlayer(world);
         int len = trackerEntities.size();
@@ -110,15 +139,13 @@ public final class AsyncTracker {
             );
             return;
         }
-        // SoraPaper: verify previous this.fut batch has finished draining before overwriting it.
+        // SoraPaper: verify previous this.fut batch has finished draining strictly BEFORE executor.submitOrRun(...)
+        // to prevent task leaks and concurrent ServerEntity mutation.
         final Future<TrackerCtx>[] previous = this.fut;
         if (previous != null) {
             for (final Future<TrackerCtx> f : previous) {
                 if (f != null && !f.isDone()) {
-                    MinecraftServer.LOGGER.warn(
-                        "[SoraPaper] Skipping async tracker launch for {} because previous batch is still running and undrained.",
-                        world.dimension().identifier()
-                    );
+                    warnUndrainedRunningBatchRateLimited(world);
                     return;
                 }
             }
@@ -128,6 +155,8 @@ public final class AsyncTracker {
             );
             this.onTickEnd();
         }
+        this.hasLoggedUndrainedWarn = false;
+        this.suppressedUndrainedWarns = 0L;
         Entity[] raw = trackerEntities.getRawDataUnchecked();
         java.util.Objects.checkFromIndexSize(0, len, raw.length);
 

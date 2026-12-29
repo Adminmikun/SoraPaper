@@ -14,7 +14,7 @@ fail=0
 bad_paths="$(printf '%s\n' "${staged_files}" | grep -E '(^sorapaper-server/src/minecraft/|^work/|^paper-server/|^paper-api/)' || true)"
 if [[ -n "${bad_paths}" ]]; then
     echo "[pre-commit] ERROR: Forbidden generated/Mojang source paths staged:" >&2
-    printf '  %s\n' ${bad_paths} >&2
+    printf '%s\n' "${bad_paths}" | sed 's/^/  /' >&2
     fail=1
 fi
 
@@ -22,7 +22,7 @@ fi
 bad_jars="$(printf '%s\n' "${staged_files}" | grep -E '\.jar$' | grep -v '^gradle/wrapper/gradle-wrapper\.jar$' || true)"
 if [[ -n "${bad_jars}" ]]; then
     echo "[pre-commit] ERROR: Binary JAR files must not be committed (Mojang EULA / Paperclip-only distribution):" >&2
-    printf '  %s\n' ${bad_jars} >&2
+    printf '%s\n' "${bad_jars}" | sed 's/^/  /' >&2
     fail=1
 fi
 
@@ -30,32 +30,35 @@ fi
 bad_secret_files="$(printf '%s\n' "${staged_files}" | grep -E '(^|/)(\.env(\..*)?|forwarding\.secret|.*\.pem|.*\.key|.*\.p12|.*\.jks)$' || true)"
 if [[ -n "${bad_secret_files}" ]]; then
     echo "[pre-commit] ERROR: Potential secret/credential files staged:" >&2
-    printf '  %s\n' ${bad_secret_files} >&2
+    printf '%s\n' "${bad_secret_files}" | sed 's/^/  /' >&2
     fail=1
 fi
 
-# 4. Scan staged added lines for GitHub tokens, private keys, or forbidden unlicensed imports
-# Exclude this hook script itself and workflow/doc pattern descriptions when scanning.
+# 4. Scan ALL staged added lines for GitHub tokens and private keys (never exempt docs/workflows).
+# Exempt documentation/workflow/hook pattern files ONLY for the forbidden package string check.
 secret_pattern="ghp""_[A-Za-z0-9]{20,}|github_pat""_[A-Za-z0-9_]{20,}|-----BEGIN ""[A-Z ]*PRIVATE KEY-----"
 forbidden_pkg="net.""sparklypower"
-scan_files="$(printf '%s\n' "${staged_files}" | grep -v -E '^(\.githooks/pre-commit|\.github/workflows/ci-build\.yml|AGENTS\.md|LICENSE\.md|README\.md)$' || true)"
-if [[ -n "${scan_files}" ]]; then
-    while IFS= read -r file; do
-        [[ -z "${file}" ]] && continue
-        added_lines="$(git diff --cached -U0 -- "${file}" | grep -E '^\+[^+]' || true)"
-        if [[ -z "${added_lines}" ]]; then
-            continue
-        fi
-        if printf '%s\n' "${added_lines}" | grep -E "${secret_pattern}" >/dev/null; then
-            echo "[pre-commit] ERROR: Secret token or private key material detected in staged diff of ${file}" >&2
-            fail=1
-        fi
-        if printf '%s\n' "${added_lines}" | grep -F "${forbidden_pkg}" >/dev/null; then
-            echo "[pre-commit] ERROR: Forbidden unlicensed package reference detected in staged diff of ${file}" >&2
-            fail=1
-        fi
-    done <<< "${scan_files}"
-fi
+while IFS= read -r file; do
+    [[ -z "${file}" ]] && continue
+    added_lines="$(git diff --cached -U0 -- "${file}" | grep -E '^\+' | grep -v -E '^\+\+\+ ' || true)"
+    if [[ -z "${added_lines}" ]]; then
+        continue
+    fi
+    if printf '%s\n' "${added_lines}" | grep -E "${secret_pattern}" >/dev/null; then
+        echo "[pre-commit] ERROR: Secret token or private key material detected in staged diff of ${file}" >&2
+        fail=1
+    fi
+    case "${file}" in
+        .githooks/pre-commit|.github/workflows/ci-build.yml|AGENTS.md|LICENSE.md|README.md)
+            ;;
+        *)
+            if printf '%s\n' "${added_lines}" | grep -F "${forbidden_pkg}" >/dev/null; then
+                echo "[pre-commit] ERROR: Forbidden unlicensed package reference detected in staged diff of ${file}" >&2
+                fail=1
+            fi
+            ;;
+    esac
+done <<< "${staged_files}"
 
 if [[ "${fail}" -ne 0 ]]; then
     echo "[pre-commit] Commit blocked. Fix the issues above before committing." >&2

@@ -14,7 +14,6 @@ import org.slf4j.LoggerFactory;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
 
@@ -37,9 +36,9 @@ public final class SoraAsyncErrorRateLimiter {
     private final long minIntervalNs;
     private final LongSupplier nanoTimeSupplier;
     private final BiConsumer<String, Throwable> logSink;
-    private final AtomicBoolean hasLogged = new AtomicBoolean(false);
-    private final AtomicLong lastLogTimeNs = new AtomicLong(0L);
-    private final AtomicLong suppressedCount = new AtomicLong(0L);
+    private boolean hasLogged;
+    private long lastLogTimeNs;
+    private long suppressedCount;
 
     public SoraAsyncErrorRateLimiter(
         final long minIntervalNs,
@@ -56,39 +55,40 @@ public final class SoraAsyncErrorRateLimiter {
      * {@code minIntervalNs} thereafter while reporting how many failures were suppressed in between.
      */
     public void record(final String worldLabel, final Throwable failure) {
-        final long now = this.nanoTimeSupplier.getAsLong();
-        if (this.hasLogged.compareAndSet(false, true)) {
-            this.lastLogTimeNs.set(now);
-            this.logSink.accept(
-                "[SoraPaper] Async mob-spawning state calculation failed for world " + worldLabel
-                    + " (keeping previous SpawnState and resetting ready flag).",
-                failure
-            );
-            return;
+        final String messageToLog;
+        synchronized (this) {
+            final long now = this.nanoTimeSupplier.getAsLong();
+            if (!this.hasLogged) {
+                this.hasLogged = true;
+                this.lastLogTimeNs = now;
+                this.suppressedCount = 0L;
+                messageToLog = "[SoraPaper] Async mob-spawning state calculation failed for world " + worldLabel
+                    + " (keeping previous SpawnState and resetting ready flag).";
+            } else if (now - this.lastLogTimeNs >= this.minIntervalNs) {
+                this.lastLogTimeNs = now;
+                final long suppressed = this.suppressedCount;
+                this.suppressedCount = 0L;
+                final String suffix = suppressed > 0L
+                    ? " (" + suppressed + " similar failures suppressed since last log)."
+                    : ".";
+                messageToLog = "[SoraPaper] Async mob-spawning state calculation failed for world " + worldLabel + suffix;
+            } else {
+                this.suppressedCount++;
+                return;
+            }
         }
-
-        final long previous = this.lastLogTimeNs.get();
-        if (now - previous >= this.minIntervalNs && this.lastLogTimeNs.compareAndSet(previous, now)) {
-            final long suppressed = this.suppressedCount.getAndSet(0L);
-            final String suffix = suppressed > 0L
-                ? " (" + suppressed + " similar failures suppressed since last log)."
-                : ".";
-            this.logSink.accept(
-                "[SoraPaper] Async mob-spawning state calculation failed for world " + worldLabel + suffix,
-                failure
-            );
-        } else {
-            this.suppressedCount.incrementAndGet();
-        }
+        this.logSink.accept(messageToLog, failure);
     }
 
-    public long suppressedSinceLastLog() {
-        return this.suppressedCount.get();
+    public synchronized long suppressedSinceLastLog() {
+        return this.suppressedCount;
     }
 
     /**
      * Runs an async mob-spawning task with explicit {@code Throwable} logging (never silently
-     * swallowed by {@code FutureTask}) and guaranteed {@code readyFlag.set(true)} in {@code finally}.
+     * swallowed by {@code FutureTask}) and guaranteed {@code readyFlag.set(true)} in {@code finally}
+     * for non-fatal failures. Fatal {@link VirtualMachineError}s (such as {@link OutOfMemoryError}
+     * or {@link StackOverflowError}) are immediately re-thrown without re-arming {@code readyFlag}.
      */
     public static void runAsyncMobSpawnTask(
         final String worldLabel,
@@ -104,12 +104,19 @@ public final class SoraAsyncErrorRateLimiter {
         final SoraAsyncErrorRateLimiter limiter,
         final Runnable task
     ) {
+        boolean fatalVmError = false;
         try {
             task.run();
         } catch (Throwable t) {
+            if (t instanceof VirtualMachineError err) {
+                fatalVmError = true;
+                throw err;
+            }
             limiter.record(worldLabel, t);
         } finally {
-            readyFlag.set(true);
+            if (!fatalVmError) {
+                readyFlag.set(true);
+            }
         }
     }
 }

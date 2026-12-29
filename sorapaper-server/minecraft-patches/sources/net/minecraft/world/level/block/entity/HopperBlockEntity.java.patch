@@ -194,7 +194,7 @@
      }
  
      public static void entityInside(final Level level, final BlockPos pos, final BlockState blockState, final Entity entity, final HopperBlockEntity hopper) {
-@@ -776,4 +_,827 @@
+@@ -776,4 +_,824 @@
      protected AbstractContainerMenu createMenu(final int containerId, final Inventory inventory) {
          return new HopperMenu(containerId, inventory, this);
      }
@@ -873,14 +873,12 @@
 +                    ItemStack transferStack = origStack;
 +                    boolean eventReplaced = false;
 +                    if (!skipPushModeEventFire && canTakeItemFromContainer(insertInventory, hopperBlockEntity, origStack, i, Direction.DOWN)) {
-+                        final int originalItemCount = origStack.getCount();
-+                        final ItemStack movedItem;
-+                        origStack.setCount(1);
-+                        try {
-+                            movedItem = callPushMoveEvent(insertInventory, origStack, hopperBlockEntity);
-+                        } finally {
-+                            origStack.setCount(originalItemCount);
-+                        }
++                        final ItemStack movedItem = dev.soramc.sorapaper.perf.HopperMoveEventGuard.invokeWithSingleCount(
++                            origStack,
++                            ItemStack::getCount,
++                            ItemStack::setCount,
++                            stack -> callPushMoveEvent(insertInventory, stack, hopperBlockEntity)
++                        );
 +                        if (movedItem == null) { // cancelled — do not fall through into full-container cooldown/modCount cache
 +                            cancelledByEvent = true;
 +                            break;
@@ -920,14 +918,15 @@
 +            }
 +        }
 +        // SoraPaper start - dedicated push-only cooldown when target container is full under Lithium path (default 0 = disabled; skipped on cancelled events)
-+        if (!cancelledByEvent && hopperStackList.getOccupiedSlots() > 0) {
-+            final int configuredCooldown = dev.soramc.sorapaper.config.SoraWorldConfig.forWorld(world.getWorld().getName()).hopperFullPushCooldownTicks();
-+            final int pushCooldown = dev.soramc.sorapaper.perf.HopperMoveEventGuard.resolveFullPushCooldownTicks(
-+                false, hopperStackList.getOccupiedSlots(), configuredCooldown
-+            );
-+            if (pushCooldown > 0) {
-+                hopperBlockEntity.sorapaper$pushCooldown = pushCooldown;
-+            }
++        final int occupiedSlots = hopperStackList.getOccupiedSlots();
++        final int configuredCooldown = (!cancelledByEvent && occupiedSlots > 0)
++            ? dev.soramc.sorapaper.config.SoraWorldConfig.forWorld(world.getWorld().getName()).hopperFullPushCooldownTicks()
++            : 0;
++        final int pushCooldown = dev.soramc.sorapaper.perf.HopperMoveEventGuard.resolveFullPushCooldownTicks(
++            cancelledByEvent, occupiedSlots, configuredCooldown
++        );
++        if (pushCooldown > 0) {
++            hopperBlockEntity.sorapaper$pushCooldown = pushCooldown;
 +        }
 +        if (dev.soramc.sorapaper.perf.HopperMoveEventGuard.shouldCacheFailedPushModCount(cancelledByEvent)) {
 +            hopperBlockEntity.myModCountAtLastInsert = hopperStackList.getModCount();
@@ -970,14 +969,12 @@
 +                // SoraPaper start - InventoryMoveItemEvent count-1 mirror & honor event.setItem(...) replacement (fixes #36-6)
 +                ItemStack eventReplacedStack = null;
 +                if (!skipPullModeEventFire) {
-+                    final int originalItemCount = origStack.getCount();
-+                    final ItemStack movedItem;
-+                    origStack.setCount(1);
-+                    try {
-+                        movedItem = callPullMoveEvent(to, from, origStack);
-+                    } finally {
-+                        origStack.setCount(originalItemCount);
-+                    }
++                    final ItemStack movedItem = dev.soramc.sorapaper.perf.HopperMoveEventGuard.invokeWithSingleCount(
++                        origStack,
++                        ItemStack::getCount,
++                        ItemStack::setCount,
++                        stack -> callPullMoveEvent(to, from, stack)
++                    );
 +                    if (movedItem == null) { // cancelled
 +                        return true;
 +                    }
