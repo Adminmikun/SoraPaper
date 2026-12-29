@@ -1,0 +1,17 @@
+--- a/net/minecraft/world/entity/ai/behavior/VillagerPanicTrigger.java
++++ b/net/minecraft/world/entity/ai/behavior/VillagerPanicTrigger.java
+@@ -36,9 +_,13 @@
+ 
+     @Override
+     protected void tick(final ServerLevel level, final Villager body, final long timestamp) {
+-        if (timestamp % 100L == 0L) {
++        // Pufferfish / SoraPaper start - preserve golem panic spawning under DAB
++        if (body.nextGolemPanic < 0) body.nextGolemPanic = timestamp + 100;
++        if (--body.nextGolemPanic <= timestamp) {
++            body.nextGolemPanic = -1;
+             body.spawnGolemIfNeeded(level, timestamp, 3);
+         }
++        // Pufferfish / SoraPaper end
+     }
+ 
+     public static boolean hasHostile(final LivingEntity myBody) {

@@ -1,0 +1,49 @@
+--- a/net/minecraft/world/entity/raid/Raid.java
++++ b/net/minecraft/world/entity/raid/Raid.java
+@@ -124,9 +_,9 @@
+     private int groupsSpawned;
+     private int postRaidTicks;
+     private int raidCooldownTicks;
+-    private final RandomSource random = RandomSource.create();
++    //private final RandomSource random = RandomSource.create(); // Gale - Patina - reduce RandomSource instances
+     public final ServerBossEvent raidEvent = new ServerBossEvent(
+-        Mth.createInsecureUUID(this.random), RAID_NAME_COMPONENT, BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.NOTCHED_10
++        Mth.createInsecureUUID(RandomSource.create()), RAID_NAME_COMPONENT, BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.NOTCHED_10 // Gale - Patina - reduce RandomSource instances
+     );
+     public int numGroups;
+     private Raid.RaidStatus status;
+@@ -530,7 +_,7 @@
+         float distAway = 13.0F;
+         int range = 64;
+         Collection<ServerPlayer> playersInRaid = this.raidEvent.getPlayers();
+-        long seed = this.random.nextLong();
++        long seed = level.getRandom().nextLong(); // Gale - Patina - reduce RandomSource instances
+ 
+         for (ServerPlayer player : level.players()) {
+             Vec3 playerLoc = player.position();
+@@ -553,7 +_,7 @@
+ 
+         for (Raid.RaiderType raiderType : Raid.RaiderType.VALUES) {
+             int numSpawns = this.getDefaultNumSpawns(raiderType, groupNumber, isBonusGroup)
+-                + this.getPotentialBonusSpawns(raiderType, this.random, groupNumber, difficulty, isBonusGroup);
++                + this.getPotentialBonusSpawns(raiderType, level.getRandom(), groupNumber, difficulty, isBonusGroup); // Gale - Patina - reduce RandomSource instances
+             int ravagersSpawned = 0;
+ 
+             for (int i = 0; i < numSpawns; i++) {
+@@ -694,12 +_,13 @@
+         int secondsRemaining = this.raidCooldownTicks / 20;
+         float howFar = 0.22F * secondsRemaining - 0.24F;
+         BlockPos.MutableBlockPos spawnPos = new BlockPos.MutableBlockPos();
+-        float startAngle = this.random.nextFloat() * (float) (Math.PI * 2);
++        RandomSource random = level.getRandom();
++        float startAngle = random.nextFloat() * (float) (Math.PI * 2); // Gale - Patina - reduce RandomSource instances
+ 
+         for (int i = 0; i < maxTries; i++) {
+             float angle = startAngle + (float) Math.PI * i / 8.0F;
+-            int spawnX = this.center.getX() + Mth.floor(Mth.cos(angle) * 32.0F * howFar) + this.random.nextInt(3) * Mth.floor(howFar);
+-            int spawnZ = this.center.getZ() + Mth.floor(Mth.sin(angle) * 32.0F * howFar) + this.random.nextInt(3) * Mth.floor(howFar);
++            int spawnX = this.center.getX() + Mth.floor(Mth.cos(angle) * 32.0F * howFar) + random.nextInt(3) * Mth.floor(howFar); // Gale - Patina - reduce RandomSource instances
++            int spawnZ = this.center.getZ() + Mth.floor(Mth.sin(angle) * 32.0F * howFar) + random.nextInt(3) * Mth.floor(howFar); // Gale - Patina - reduce RandomSource instances
+             int spawnY = level.getHeight(Heightmap.Types.WORLD_SURFACE, spawnX, spawnZ);
+             if (Mth.abs(spawnY - this.center.getY()) <= 96) {
+                 spawnPos.set(spawnX, spawnY, spawnZ);

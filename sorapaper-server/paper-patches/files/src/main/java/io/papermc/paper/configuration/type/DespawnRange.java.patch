@@ -1,0 +1,19 @@
+--- a/src/main/java/io/papermc/paper/configuration/type/DespawnRange.java
++++ b/src/main/java/io/papermc/paper/configuration/type/DespawnRange.java
+@@ -67,6 +_,16 @@
+         return this.wasDefinedViaLongSyntax;
+     }
+ 
++    // Gale / SoraPaper start - expose resolved limits for SpatialGrid Mob#checkDespawn
++    public int horizontalLimitValue() {
++        return this.horizontalLimit.or(this.preComputedVanillaDefaultLimit);
++    }
++
++    public int verticalLimitValue() {
++        return this.verticalLimit.or(this.preComputedVanillaDefaultLimit);
++    }
++    // Gale / SoraPaper end
++
+     public enum Shape {
+         CYLINDER, ELLIPSOID
+     }

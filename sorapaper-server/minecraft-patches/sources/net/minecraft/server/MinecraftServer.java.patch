@@ -1,0 +1,32 @@
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1287,6 +_,10 @@
+             org.spigotmc.WatchdogThread.tick();
+             // Paper end
+             org.spigotmc.WatchdogThread.hasStarted = true; // Paper
++            // Leaf / SoraPaper start - Cache block state tags (Hook #2: post-plugin load for CraftEngine/ItemsAdder)
++            net.minecraft.world.level.block.Blocks.initPathType();
++            net.minecraft.world.level.block.Blocks.initTagFlag();
++            // Leaf / SoraPaper end
+             // Paper start - Add onboarding message for initial server start
+             if (io.papermc.paper.configuration.GlobalConfiguration.isFirstStart) {
+                 LOGGER.info("*************************************************************************************");
+@@ -2335,6 +_,10 @@
+                 this.structureTemplateManager.onResourceManagerReload(this.resources.resourceManager);
+                 this.fuelValues = FuelValues.vanillaBurnTimes(this.registries.compositeAccess(), this.worldData.enabledFeatures());
+                 org.bukkit.craftbukkit.block.data.CraftBlockData.reloadCache(); // Paper - cache block data strings; they can be defined by datapacks so refresh it here
++                // Leaf / SoraPaper start - Cache block state tags (Hook #3: datapack reload)
++                net.minecraft.world.level.block.Blocks.initPathType();
++                net.minecraft.world.level.block.Blocks.initTagFlag();
++                // Leaf / SoraPaper end
+                 // Paper start - brigadier command API
+                 io.papermc.paper.command.brigadier.PaperCommands.INSTANCE.setValid(); // reset invalid state for event fire below
+                 io.papermc.paper.plugin.lifecycle.event.LifecycleEventRunner.INSTANCE.callReloadableRegistrarEvent(io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS, io.papermc.paper.command.brigadier.PaperCommands.INSTANCE, org.bukkit.plugin.Plugin.class, io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.RELOAD); // call commands event for regular plugins
+@@ -2875,6 +_,7 @@
+         }
+     }
+ 
++    public final gg.pufferfish.pufferfish.util.AsyncExecutor mobSpawnExecutor = new gg.pufferfish.pufferfish.util.AsyncExecutor("SoraPaper Async Mob Spawning"); // Pufferfish / SoraPaper - Async Mob Spawning
+     public final java.util.concurrent.ExecutorService chatExecutor = java.util.concurrent.Executors.newCachedThreadPool(
+         new com.google.common.util.concurrent.ThreadFactoryBuilder().setDaemon(true).setNameFormat("Async Chat Thread - #%d").setUncaughtExceptionHandler(new net.minecraft.DefaultUncaughtExceptionHandlerWithName(net.minecraft.server.MinecraftServer.LOGGER)).build()); // Paper
+     public final ChatDecorator improvedChatDecorator = new io.papermc.paper.adventure.ImprovedChatDecorator(this); // Paper - adventure

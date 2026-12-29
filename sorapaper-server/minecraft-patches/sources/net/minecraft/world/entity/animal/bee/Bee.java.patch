@@ -1,0 +1,25 @@
+--- a/net/minecraft/world/entity/animal/bee/Bee.java
++++ b/net/minecraft/world/entity/animal/bee/Bee.java
+@@ -854,6 +_,13 @@
+                             Bee.this.pathfindRandomlyTowards(Bee.this.hivePos);
+                         }
+                     } else {
++                        // Kaiiju start - petal - async path processing - async path processing fix
++                        // Wait for path processing before making navigation decisions
++                        Path currentPath = Bee.this.navigation.getPath();
++                        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING && currentPath != null && !currentPath.isProcessed()) {
++                            return;
++                        }
++                        // Kaiiju end - petal - async path processing - async path processing fix
+                         boolean canReachAllTheWayToTarget = this.pathfindDirectlyTowards(Bee.this.hivePos);
+                         if (!canReachAllTheWayToTarget) {
+                             this.dropAndBlacklistHive();
+@@ -908,7 +_,7 @@
+             }
+ 
+             Path path = Bee.this.navigation.getPath();
+-            return path != null && path.getTarget().equals(targetPos) && path.canReach() && path.isDone();
++            return path != null && path.isProcessed() && path.getTarget().equals(targetPos) && path.canReach() && path.isDone(); // Kaiiju - petal - async path processing - ensure path is processed
+         }
+     }
+ 

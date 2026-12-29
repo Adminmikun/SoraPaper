@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/monster/zombie/Drowned.java
++++ b/net/minecraft/world/entity/monster/zombie/Drowned.java
+@@ -263,7 +_,7 @@
+ 
+     protected boolean closeToNextPos() {
+         Path path = this.getNavigation().getPath();
+-        if (path != null) {
++        if (path != null && path.isProcessed()) { // Kaiiju - petal - async path processing - ensure path is processed
+             BlockPos pos = path.getTarget();
+             if (pos != null) {
+                 double sqrDistToNextPos = this.distanceToSqr(pos.getX(), pos.getY(), pos.getZ());

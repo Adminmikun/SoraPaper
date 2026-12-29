@@ -1,0 +1,21 @@
+--- a/net/minecraft/world/level/block/SculkSensorBlock.java
++++ b/net/minecraft/world/level/block/SculkSensorBlock.java
+@@ -172,7 +_,17 @@
+             ? createTickerHelper(
+                 type,
+                 BlockEntityTypes.SCULK_SENSOR,
+-                (innerLevel, pos, state, entity) -> VibrationSystem.Ticker.tick(innerLevel, entity.getVibrationData(), entity.getVibrationUser())
++                // Leaves start - Lithium Sleeping Block Entity
++                (innerLevel, pos, state, entity) -> {
++                    final VibrationSystem.Data vibrationData = entity.getVibrationData();
++                    VibrationSystem.Ticker.tick(innerLevel, vibrationData, entity.getVibrationUser());
++                    if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES
++                        && vibrationData.getCurrentVibration() == null
++                        && vibrationData.getSelectionStrategy().chosenCandidate(Long.MAX_VALUE).isEmpty()) {
++                        entity.lithium$startSleeping();
++                    }
++                }
++                // Leaves end - Lithium Sleeping Block Entity
+             )
+             : null;
+     }

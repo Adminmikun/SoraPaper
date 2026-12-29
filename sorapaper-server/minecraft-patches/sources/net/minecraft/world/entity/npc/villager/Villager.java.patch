@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/npc/villager/Villager.java
++++ b/net/minecraft/world/entity/npc/villager/Villager.java
+@@ -182,6 +_,8 @@
+         (villager, poiType) -> poiType.is(PoiTypes.MEETING)
+     );
+ 
++    public long nextGolemPanic = -1; // Pufferfish / SoraPaper - DAB golem panic tracking
++
+     public Villager(final EntityType<? extends Villager> entityType, final Level level) {
+         super(entityType, level);
+         this.getNavigation().setCanOpenDoors(true);

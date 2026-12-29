@@ -1,0 +1,166 @@
+--- a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
+@@ -34,21 +_,48 @@
+     private final Long2ObjectMap<PathType> pathTypesByPosCacheByMob = new Long2ObjectOpenHashMap<>();
+     private final Object2BooleanMap<AABB> collisionCache = new Object2BooleanOpenHashMap<>();
+     private final Node[] reusableNeighbors = new Node[Direction.Plane.HORIZONTAL.length()];
++    // Kaiiju start - petal - async path processing - snapshot on main thread
++    private int maxFallDistance;
++    private final float[] leaf$malusSnapshot = new float[PATH_TYPES.length];
++    protected boolean leaf$malusSnapshotted;
++    // Kaiiju end - petal - async path processing - snapshot on main thread
+ 
+     @Override
+     public void prepare(final PathNavigationRegion level, final Mob entity) {
+         super.prepare(level, entity);
+         entity.onPathfindingStart();
++        this.maxFallDistance = entity.getMaxFallDistance(); // Kaiiju - petal - async path processing - snapshot on main thread
+     }
+ 
+     @Override
+     public void done() {
+-        this.mob.onPathfindingDone();
++        if (!this.leaf$malusSnapshotted) this.mob.onPathfindingDone(); // Kaiiju - petal - async path processing
++        this.leaf$malusSnapshotted = false; // Kaiiju - petal - async path processing
+         this.pathTypesByPosCacheByMob.clear();
+         this.collisionCache.clear();
+         super.done();
+     }
+ 
++    // Kaiiju start - petal - async path processing
++    protected float getPathfindingMalus(final Mob mob, final PathType pathType) {
++        if (this.leaf$malusSnapshotted && mob == this.mob) {
++            return this.leaf$malusSnapshot[pathType.ordinal()];
++        }
++        return mob.getPathfindingMalus(pathType);
++    }
++
++    @Override
++    public void leaf$prepareAsync() {
++        // Capture the costs set up by prepare()/onPathfindingStart(), then run onPathfindingDone() here,
++        // so the async computation never reads or writes the mob's live malus map from a worker thread
++        for (PathType pathType : PATH_TYPES) {
++            this.leaf$malusSnapshot[pathType.ordinal()] = this.mob.getPathfindingMalus(pathType);
++        }
++        this.leaf$malusSnapshotted = true;
++        this.mob.onPathfindingDone();
++    }
++    // Kaiiju end - petal - async path processing
++
+     @Override
+     public Node getStart() {
+         BlockPos.MutableBlockPos reusablePos = new BlockPos.MutableBlockPos();
+@@ -103,13 +_,13 @@
+     protected Node getStartNode(final BlockPos pos) {
+         Node node = this.getNode(pos);
+         node.type = this.getCachedPathType(node.x, node.y, node.z);
+-        node.costMalus = this.mob.getPathfindingMalus(node.type);
++        node.costMalus = this.getPathfindingMalus(this.mob, node.type); // Kaiiju - petal - async path processing
+         return node;
+     }
+ 
+     protected boolean canStartAt(final BlockPos pos) {
+         PathType blockPathType = this.getCachedPathType(pos.getX(), pos.getY(), pos.getZ());
+-        return blockPathType != PathType.OPEN && this.mob.getPathfindingMalus(blockPathType) >= 0.0F;
++        return blockPathType != PathType.OPEN && this.getPathfindingMalus(this.mob, blockPathType) >= 0.0F; // Kaiiju - petal - async path processing
+     }
+ 
+     @Override
+@@ -123,7 +_,7 @@
+         int jumpSize = 0;
+         PathType blockPathTypeAbove = this.getCachedPathType(pos.x, pos.y + 1, pos.z);
+         PathType blockPathTypeCurrent = this.getCachedPathType(pos.x, pos.y, pos.z);
+-        if (this.mob.getPathfindingMalus(blockPathTypeAbove) >= 0.0F && blockPathTypeCurrent != PathType.STICKY_HONEY) {
++        if (this.getPathfindingMalus(this.mob, blockPathTypeAbove) >= 0.0F && blockPathTypeCurrent != PathType.STICKY_HONEY) { // Kaiiju - petal - async path processing
+             jumpSize = Mth.floor(Math.max(1.0F, this.mob.maxUpStep()));
+         }
+ 
+@@ -239,7 +_,7 @@
+         }
+ 
+         PathType pathType = this.getCachedPathType(x, y, z);
+-        float pathCost = this.mob.getPathfindingMalus(pathType);
++        float pathCost = this.getPathfindingMalus(this.mob, pathType); // Kaiiju - petal - async path processing
+         if (pathCost >= 0.0F) {
+             best = this.getNodeAndUpdateCostToMax(x, y, z, pathType, pathCost);
+         }
+@@ -342,7 +_,7 @@
+                 return best;
+             }
+ 
+-            best = this.getNodeAndUpdateCostToMax(x, y, z, pathTypeLocal, this.mob.getPathfindingMalus(pathTypeLocal));
++            best = this.getNodeAndUpdateCostToMax(x, y, z, pathTypeLocal, this.getPathfindingMalus(this.mob, pathTypeLocal)); // Kaiiju - petal - async path processing
+             y--;
+         }
+ 
+@@ -351,12 +_,12 @@
+ 
+     private Node tryFindFirstGroundNodeBelow(final int x, final int y, final int z) {
+         for (int currentY = y - 1; currentY >= this.mob.level().getMinY(); currentY--) {
+-            if (y - currentY > this.mob.getMaxFallDistance()) {
++            if (y - currentY > this.maxFallDistance) { // Kaiiju - petal - async path processing - snapshot on main thread
+                 return this.getBlockedNode(x, currentY, z);
+             }
+ 
+             PathType pathType = this.getCachedPathType(x, currentY, z);
+-            float pathCost = this.mob.getPathfindingMalus(pathType);
++            float pathCost = this.getPathfindingMalus(this.mob, pathType); // Kaiiju - petal - async path processing
+             if (pathType != PathType.OPEN) {
+                 if (pathCost >= 0.0F) {
+                     return this.getNodeAndUpdateCostToMax(x, currentY, z, pathType, pathCost);
+@@ -393,10 +_,10 @@
+         }
+ 
+         PathType highestMalusPathTypeWithinBB = PathType.BLOCKED;
+-        float highestMalusWithinBB = mob.getPathfindingMalus(highestMalusPathTypeWithinBB);
++        float highestMalusWithinBB = this.getPathfindingMalus(mob, highestMalusPathTypeWithinBB); // Kaiiju - petal - async path processing
+ 
+         for (PathType pathType : blockTypes) {
+-            float malusForPathType = mob.getPathfindingMalus(pathType);
++            float malusForPathType = this.getPathfindingMalus(mob, pathType); // Kaiiju - petal - async path processing
+             if (malusForPathType < 0.0F) {
+                 return pathType;
+             }
+@@ -410,8 +_,10 @@
+         PathType currentNodePathType = this.getPathType(context, x, y, z);
+         boolean isLargeMob = this.entityWidth > 1;
+         if (isLargeMob) {
+-            boolean isCurrentNodeCheaper = mob.getPathfindingMalus(currentNodePathType) < highestMalusWithinBB;
+-            boolean capMalusDueToCheapNode = isCurrentNodeCheaper && mob.getPathfindingMalus(PathType.BIG_MOBS_CLOSE_TO_DANGER) < highestMalusWithinBB;
++            // Kaiiju start - petal - async path processing
++            boolean isCurrentNodeCheaper = this.getPathfindingMalus(mob, currentNodePathType) < highestMalusWithinBB;
++            boolean capMalusDueToCheapNode = isCurrentNodeCheaper && this.getPathfindingMalus(mob, PathType.BIG_MOBS_CLOSE_TO_DANGER) < highestMalusWithinBB;
++            // Kaiiju end - petal - async path processing
+             return capMalusDueToCheapNode ? PathType.BIG_MOBS_CLOSE_TO_DANGER : highestMalusPathTypeWithinBB;
+         } else {
+             return currentNodePathType == PathType.OPEN && highestMalusPathTypeWithinBB != PathType.OPEN && highestMalusWithinBB == 0.0F
+@@ -513,6 +_,17 @@
+         return blockPathType;
+     }
+ 
++    // Leaf start - Cache block state tags
++    private static final PathType[] PATH_TYPES = PathType.values();
++    public static PathType leaf$pathType(final BlockGetter level, final BlockPos pos) {
++        BlockState blockState = level.getBlockStateIfLoaded(pos);
++        if (blockState == null) {
++            return PathType.BLOCKED;
++        }
++        return PATH_TYPES[blockState.pathType];
++    }
++    // Leaf end - Cache block state tags
++
+     protected static PathType getPathTypeFromState(final BlockGetter level, final BlockPos pos) {
+         // Paper start - Do not load chunks during pathfinding
+         BlockState blockState = level.getBlockStateIfLoaded(pos);
+@@ -520,6 +_,11 @@
+             return PathType.BLOCKED;
+         }
+         // Paper end
++        // Leaf start - Cache block state tags
++        return getPathTypeFromState(blockState);
++    }
++    public static PathType getPathTypeFromState(final BlockState blockState) {
++        // Leaf end - Cache block state tags
+         Block block = blockState.getBlock();
+         if (blockState.isAir()) {
+             return PathType.OPEN;

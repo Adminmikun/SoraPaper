@@ -1,0 +1,76 @@
+--- a/net/minecraft/world/level/block/entity/CampfireBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/CampfireBlockEntity.java
+@@ -39,7 +_,7 @@
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+ 
+-public class CampfireBlockEntity extends BlockEntity implements Clearable {
++public class CampfireBlockEntity extends BlockEntity implements Clearable, net.caffeinemc.mods.lithium.common.block.entity.SleepingBlockEntity { // Leaves - Lithium Sleeping Block Entity
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final int BURN_COOL_SPEED = 2;
+     private static final int NUM_SLOTS = 4;
+@@ -111,7 +_,7 @@
+ 
+         if (changed) {
+             setChanged(level, pos, state);
+-        }
++        } else if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES) entity.lithium$startSleeping(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     public static void cooldownTick(final Level level, final BlockPos pos, final BlockState state, final CampfireBlockEntity entity) {
+@@ -126,7 +_,7 @@
+ 
+         if (changed) {
+             setChanged(level, pos, state);
+-        }
++        } else if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES) entity.lithium$startSleeping(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     public static void particleTick(final Level level, final BlockPos pos, final BlockState state, final CampfireBlockEntity entity) {
+@@ -183,6 +_,7 @@
+             System.arraycopy(cookingState, 0, this.stopCooking, 0, Math.min(this.stopCooking.length, bytes.capacity()));
+         });
+         // Paper end - Add more Campfire API
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+@@ -234,6 +_,7 @@
+                 this.cookingTime[slot] = event.getTotalCookTime(); // recipe.get().value().cookingTime() -> event.getTotalCookTime()
+                 // CraftBukkit end
+                 this.cookingProgress[slot] = 0;
++                if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+                 this.items.set(slot, placeItem.consumeAndReturn(1, sourceEntity));
+                 serverLevel.gameEvent(GameEvent.BLOCK_CHANGE, this.getBlockPos(), GameEvent.Context.of(sourceEntity, this.getBlockState()));
+                 this.markUpdated();
+@@ -277,4 +_,30 @@
+     public void removeComponentsFromTag(final ValueOutput output) {
+         output.discard("Items");
+     }
++
++    // Leaves start - Lithium Sleeping Block Entity
++    private net.minecraft.world.level.chunk.LevelChunk.RebindableTickingBlockEntityWrapper tickWrapper = null;
++    private TickingBlockEntity sleepingTicker = null;
++
++    @Override
++    public net.minecraft.world.level.chunk.LevelChunk.RebindableTickingBlockEntityWrapper lithium$getTickWrapper() {
++        return tickWrapper;
++    }
++
++    @Override
++    public void lithium$setTickWrapper(final net.minecraft.world.level.chunk.LevelChunk.RebindableTickingBlockEntityWrapper tickWrapper) {
++        this.tickWrapper = tickWrapper;
++        this.lithium$setSleepingTicker(null);
++    }
++
++    @Override
++    public TickingBlockEntity lithium$getSleepingTicker() {
++        return sleepingTicker;
++    }
++
++    @Override
++    public void lithium$setSleepingTicker(final TickingBlockEntity sleepingTicker) {
++        this.sleepingTicker = sleepingTicker;
++    }
++    // Leaves end - Lithium Sleeping Block Entity
+ }

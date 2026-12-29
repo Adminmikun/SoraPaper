@@ -1,0 +1,63 @@
+--- a/net/minecraft/world/level/block/entity/EnderChestBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/EnderChestBlockEntity.java
+@@ -11,7 +_,7 @@
+ import net.minecraft.world.level.block.ChestBlock;
+ import net.minecraft.world.level.block.state.BlockState;
+ 
+-public class EnderChestBlockEntity extends BlockEntity implements LidBlockEntity {
++public class EnderChestBlockEntity extends BlockEntity implements LidBlockEntity, net.caffeinemc.mods.lithium.common.block.entity.SleepingBlockEntity { // Leaves - Lithium Sleeping Block Entity
+     private final ChestLidController chestLidController = new ChestLidController();
+     public final ContainerOpenersCounter openersCounter = new ContainerOpenersCounter() {
+         // Paper start - delay open/close callbacks
+@@ -66,11 +_,13 @@
+ 
+     public static void lidAnimateTick(final Level level, final BlockPos pos, final BlockState state, final EnderChestBlockEntity entity) {
+         entity.chestLidController.tickLid();
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES) entity.checkSleep(); // Leaves - Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+     public boolean triggerEvent(final int b0, final int b1) {
+         if (b0 == ChestBlock.EVENT_SET_OPEN_COUNT) {
++            if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES && this.sleepingTicker != null) this.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+             this.chestLidController.shouldBeOpen(b1 > 0);
+             return true;
+         } else {
+@@ -107,4 +_,37 @@
+     public float getOpenNess(final float a) {
+         return this.chestLidController.getOpenness(a);
+     }
++
++    // Leaves start - Lithium Sleeping Block Entity
++    private net.minecraft.world.level.chunk.LevelChunk.RebindableTickingBlockEntityWrapper tickWrapper = null;
++    private TickingBlockEntity sleepingTicker = null;
++
++    @Override
++    public net.minecraft.world.level.chunk.LevelChunk.RebindableTickingBlockEntityWrapper lithium$getTickWrapper() {
++        return this.tickWrapper;
++    }
++
++    @Override
++    public void lithium$setTickWrapper(final net.minecraft.world.level.chunk.LevelChunk.RebindableTickingBlockEntityWrapper tickWrapper) {
++        this.tickWrapper = tickWrapper;
++        this.lithium$setSleepingTicker(null);
++    }
++
++    @Override
++    public TickingBlockEntity lithium$getSleepingTicker() {
++        return this.sleepingTicker;
++    }
++
++    @Override
++    public void lithium$setSleepingTicker(final TickingBlockEntity sleepingTicker) {
++        this.sleepingTicker = sleepingTicker;
++    }
++
++    private void checkSleep() {
++        //If the animation is finished, it will stay unchanged until the next triggerEvent, which may change shouldBeOpen
++        if (this.getOpenNess(0.0F) == this.getOpenNess(1.0F)) {
++            this.lithium$startSleeping();
++        }
++    }
++    // Leaves end - Lithium Sleeping Block Entity
+ }

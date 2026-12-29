@@ -1,0 +1,19 @@
+--- a/net/minecraft/world/entity/ai/goal/WrappedGoal.java
++++ b/net/minecraft/world/entity/ai/goal/WrappedGoal.java
+@@ -4,7 +_,7 @@
+ import org.jspecify.annotations.Nullable;
+ 
+ public class WrappedGoal extends Goal {
+-    private final Goal goal;
++    public final Goal goal; // Leaf - optimize goal selector - private -> public
+     private final int priority;
+     private boolean isRunning;
+ 
+@@ -70,6 +_,7 @@
+ 
+     @Override
+     public ca.spottedleaf.moonrise.common.set.OptimizedSmallEnumSet<Goal.Flag> getFlags() { // Paper - remove streams from GoalSelector
++        // Leaf - optimize goal selector - diff on change
+         return this.goal.getFlags();
+     }
+ 

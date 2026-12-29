@@ -1,0 +1,120 @@
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -119,7 +_,7 @@
+         .add(new ExplosionParticleInfo(ParticleTypes.POOF, 0.5F, 1.0F))
+         .add(new ExplosionParticleInfo(ParticleTypes.SMOKE, 1.0F, 1.0F))
+         .build();
+-    public final List<TickingBlockEntity> blockEntityTickers = Lists.newArrayList();
++    public final List<TickingBlockEntity> blockEntityTickers = new org.dreeam.leaf.util.list.BlockEntityTickersList(); // SparklyPaper - optimize block entity removals
+     protected final CollectingNeighborUpdater neighborUpdater;
+     private final List<TickingBlockEntity> pendingBlockEntityTickers = Lists.newArrayList();
+     private boolean tickingBlockEntities;
+@@ -132,7 +_,7 @@
+     public float rainLevel;
+     protected float oThunderLevel;
+     public float thunderLevel;
+-    protected final RandomSource random = new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Paper - replace random
++    protected final RandomSource random = dev.soramc.sorapaper.config.SoraStaticConfig.FASTER_RANDOM ? new org.dreeam.leaf.util.math.random.FasterRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()) : new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Paper - replace random // Leaf / SoraPaper - Faster random generator
+     @Deprecated
+     private final RandomSource soundSeedGenerator = RandomSource.createThreadSafe();
+     private final Holder<DimensionType> dimensionTypeRegistration;
+@@ -175,6 +_,9 @@
+     public static @Nullable BlockPos lastPhysicsProblem; // Spigot
+     public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.HashMap<>(); // Paper - Optimize explosions
+     public java.util.ArrayDeque<net.minecraft.world.level.block.RedstoneTorchBlock.Toggle> redstoneUpdateInfos; // Paper - Faster redstone torch rapid clock removal; Move from Map in BlockRedstoneTorch to here
++    public final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = dev.soramc.sorapaper.config.SoraStaticConfig.FASTER_RANDOM
++        ? new org.dreeam.leaf.util.math.random.FasterRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed())
++        : new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Gale / Leaf / SoraPaper - move random tick random & FasterRandomSource
+ 
+     public CraftWorld getWorld() {
+         return this.world;
+@@ -900,17 +_,19 @@
+         for (int i = 0, len = entities.size(); i < len; ++i) {
+             Entity entity = entities.get(i);
+ 
+-            if (checkCanSee && source instanceof net.minecraft.server.level.ServerPlayer && entity instanceof net.minecraft.server.level.ServerPlayer
+-                && !((net.minecraft.server.level.ServerPlayer) source).getBukkitEntity().canSee(((net.minecraft.server.level.ServerPlayer) entity).getBukkitEntity())) {
+-                continue;
+-            }
+-
++            // Leaf start - Reduce canSee work - move up
+             // !entity.isRemoved() && entity.blocksBuilding && (source == null || !entity.isPassengerOfSameVehicle(source))
+             // elide the last check since vanilla calls with source = null
+             // only we care about the source for the canSee check
+             if (entity.isRemoved() || !entity.blocksBuilding) {
+                 continue;
+             }
++            // Leaf end - Reduce canSee work - move up
++
++            if (checkCanSee && source instanceof net.minecraft.server.level.ServerPlayer && entity instanceof net.minecraft.server.level.ServerPlayer
++                && !((net.minecraft.server.level.ServerPlayer) source).getBukkitEntity().canSee(((net.minecraft.server.level.ServerPlayer) entity).getBukkitEntity())) {
++                continue;
++            }
+ 
+             if (net.minecraft.world.phys.shapes.Shapes.joinIsNotEmpty(shape, net.minecraft.world.phys.shapes.Shapes.create(entity.getBoundingBox()), net.minecraft.world.phys.shapes.BooleanOp.AND)) {
+                 return false;
+@@ -1495,25 +_,40 @@
+         boolean tickBlockEntities = this.tickRateManager().runsNormally();
+ 
+         int tickedEntities = 0; // Paper - rewrite chunk system
++        // SoraPaper start - 2-register chunk-key cache for shouldTickBlocksAt (preserves NMS ticker semantics)
++        long lastChunkKey = Long.MIN_VALUE;
++        boolean lastShouldTick = false;
++        // SoraPaper end
+         // Paper start - Fix MC-117075 use removeAll
+-        final it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<@Nullable TickingBlockEntity> toRemove = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
+-        toRemove.add(null);
+         for (int tickerIndex = 0; tickerIndex < this.blockEntityTickers.size(); tickerIndex++) {
+             final TickingBlockEntity ticker = this.blockEntityTickers.get(tickerIndex);
+         // Paper end - Fix MC-117075 use removeAll
+             if (ticker.isRemoved()) {
+-                toRemove.add(ticker); // Paper - Fix MC-117075 use removeAll
+-            } else if (tickBlockEntities && this.shouldTickBlocksAt(ticker.getPos())) {
++                ((org.dreeam.leaf.util.list.BlockEntityTickersList) this.blockEntityTickers).markAsRemoved(tickerIndex); // Paper - Fix MC-117075; use removeAll // SparklyPaper - optimize block entity removals
++            } else if (tickBlockEntities) {
++                // SoraPaper start - 2-register chunk-key cache for shouldTickBlocksAt
++                final BlockPos tickerPos = ticker.getPos();
++                final long chunkKey = net.minecraft.world.level.ChunkPos.pack(tickerPos.getX() >> 4, tickerPos.getZ() >> 4);
++                final boolean shouldTick;
++                if (chunkKey == lastChunkKey) {
++                    shouldTick = lastShouldTick;
++                } else {
++                    lastChunkKey = chunkKey;
++                    shouldTick = (lastShouldTick = this.shouldTickBlocksAt(chunkKey));
++                }
++                if (shouldTick) {
++                // SoraPaper end
+                 ticker.tick();
+                 // Paper start - rewrite chunk system
+                 if ((++tickedEntities & 7) == 0) {
+                     ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)(Level)(Object)this).moonrise$midTickTasks();
+                 }
+                 // Paper end - rewrite chunk system
++                } // SoraPaper
+             }
+         }
+ 
+-        this.blockEntityTickers.removeAll(toRemove); // Paper - Fix MC-117075 use removeAll
++        ((org.dreeam.leaf.util.list.BlockEntityTickersList) this.blockEntityTickers).removeMarkedEntries(); // SparklyPaper - optimize block entity removals
+         this.tickingBlockEntities = false;
+     }
+ 
+@@ -2202,4 +_,18 @@
+         return this.moonrise$getEntityLookup().getEntityCount(); // Paper - rewrite chunk system
+     }
+     // Paper end - allow patching this logic
++
++    // Leaves start - Lithium Sleeping Block Entity
++    public @Nullable BlockEntity lithium$getLoadedExistingBlockEntity(final BlockPos pos) {
++        if (!this.isOutsideBuildHeight(pos)) {
++            if (this.isClientSide || Thread.currentThread() == this.thread || ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
++                ChunkAccess chunk = this.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()), ChunkStatus.FULL, false);
++                if (chunk != null) {
++                    return chunk.getBlockEntity(pos);
++                }
++            }
++        }
++        return null;
++    }
++    // Leaves end - Lithium Sleeping Block Entity
+ }

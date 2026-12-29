@@ -1,0 +1,29 @@
+--- a/net/minecraft/world/level/pathfinder/FlyNodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/FlyNodeEvaluator.java
+@@ -27,7 +_,7 @@
+ 
+     @Override
+     public void done() {
+-        this.mob.onPathfindingDone();
++        if (!this.leaf$malusSnapshotted) this.mob.onPathfindingDone(); // Kaiiju - petal - async path processing
+         this.pathTypeByPosCache.clear();
+         super.done();
+     }
+@@ -64,7 +_,7 @@
+     @Override
+     protected boolean canStartAt(final BlockPos pos) {
+         PathType blockPathType = this.getCachedPathType(pos.getX(), pos.getY(), pos.getZ());
+-        return this.mob.getPathfindingMalus(blockPathType) >= 0.0F;
++        return this.getPathfindingMalus(this.mob, blockPathType) >= 0.0F; // Kaiiju - petal - async path processing
+     }
+ 
+     @Override
+@@ -267,7 +_,7 @@
+     protected @Nullable Node findAcceptedNode(final int x, final int y, final int z) {
+         Node best = null;
+         PathType pathType = this.getCachedPathType(x, y, z);
+-        float pathCost = this.mob.getPathfindingMalus(pathType);
++        float pathCost = this.getPathfindingMalus(this.mob, pathType); // Kaiiju - petal - async path processing
+         if (pathCost >= 0.0F) {
+             best = this.getNode(x, y, z);
+             best.type = pathType;

@@ -1,0 +1,12 @@
+--- a/net/minecraft/server/ReloadableServerResources.java
++++ b/net/minecraft/server/ReloadableServerResources.java
+@@ -127,5 +_,9 @@
+     public void updateComponentsAndStaticRegistryTags() {
+         this.postponedTags.forEach(Registry.PendingTags::apply);
+         this.newComponents.forEach(DataComponentInitializers.PendingComponents::apply);
++        // Leaf start - Cache block state tags
++        net.minecraft.world.level.block.Blocks.initPathType();
++        net.minecraft.world.level.block.Blocks.initTagFlag();
++        // Leaf end - Cache block state tags
+     }
+ }

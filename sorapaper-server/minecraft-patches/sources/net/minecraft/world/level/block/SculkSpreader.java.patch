@@ -1,0 +1,48 @@
+--- a/net/minecraft/world/level/block/SculkSpreader.java
++++ b/net/minecraft/world/level/block/SculkSpreader.java
+@@ -33,7 +_,7 @@
+ import net.minecraft.world.level.storage.ValueOutput;
+ import org.jspecify.annotations.Nullable;
+ 
+-public class SculkSpreader {
++public class SculkSpreader implements net.caffeinemc.mods.lithium.common.block.entity.sleeping_sculk.GameEventListenerWithCallback { // Leaves - Lithium Sleeping Block Entity
+     public static final int MAX_GROWTH_RATE_RADIUS = 24;
+     public static final int MAX_CHARGE = 1000;
+     public static final float MAX_DECAY_FACTOR = 0.5F;
+@@ -146,6 +_,11 @@
+             }
+             // CraftBukkit end
+             this.cursors.add(cursor);
++            // Leaves start - Lithium Sleeping Block Entity
++            if (this.listener != null) {
++                this.listener.run();
++            }
++            // Leaves end - Lithium Sleeping Block Entity
+         }
+     }
+ 
+@@ -161,7 +_,7 @@
+                     if (cursor.charge <= 0) {
+                         level.levelEvent(LevelEvent.PARTICLES_SCULK_CHARGE, cursor.getPos(), 0);
+                     } else {
+-                        BlockPos pos = cursor.getPos();
++                        BlockPos pos = cursor.getPos().immutable(); // Leaf - Reduce optimiseRandomTick new BlockPos instance create - immutable
+                         chargeMap.computeInt(pos, (k, count) -> (count == null ? 0 : count) + cursor.charge);
+                         SculkSpreader.ChargeCursor existing = mergeableCursors.get(pos);
+                         if (existing == null) {
+@@ -194,6 +_,15 @@
+             this.cursors = processedCursors;
+         }
+     }
++
++    // Leaves start - Lithium Sleeping Block Entity
++    private Runnable listener;
++
++    @Override
++    public void lithium$setGameEventCallback(final Runnable listener) {
++        this.listener = listener;
++    }
++    // Leaves end - Lithium Sleeping Block Entity
+ 
+     public static class ChargeCursor {
+         private static final ObjectArrayList<Vec3i> NON_CORNER_NEIGHBOURS = Util.make(

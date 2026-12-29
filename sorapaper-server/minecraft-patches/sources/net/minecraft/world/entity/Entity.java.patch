@@ -1,0 +1,82 @@
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -164,7 +_,7 @@
+     ItemOwner,
+     SlotProvider,
+     DebugValueSource,
+-    TypedInstance<EntityType<?>>, ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity, ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity { // Paper - rewrite chunk system // Paper - optimise entity tracker
++    TypedInstance<EntityType<?>>, ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity, ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity, net.caffeinemc.mods.lithium.common.world.in_world_tracking.MaybeInLevelObject { // Paper - rewrite chunk system // Paper - optimise entity tracker // Leaf - Lithium - equipment tracking
+     // CraftBukkit start
+     private static final int CURRENT_LEVEL = 2;
+     static boolean isLevelAtLeast(ValueInput input, int level) {
+@@ -172,7 +_,12 @@
+     }
+ 
+     // Paper start - Share random for entities to make them more random
+-    public static RandomSource SHARED_RANDOM = new RandomRandomSource();
++    public static RandomSource SHARED_RANDOM = dev.soramc.sorapaper.config.SoraStaticConfig.FASTER_RANDOM ? org.dreeam.leaf.util.math.random.FasterRandomSource.SHARED_INSTANCE : new RandomRandomSource(); // Leaf / SoraPaper - Faster random generator
++    // Pufferfish / SoraPaper start - Hardened DAB 26.2 (default 1 fixes Leaf 26.2 #1021 newly-spawned throttle bug)
++    public int activatedPriority = dev.soramc.sorapaper.ai.DabExemptionHelper.DEFAULT_ACTIVATED_PRIORITY;
++    public int sorapaper$behaviorTick = 0;
++    public boolean sorapaper$dabApiExempt = false;
++    // Pufferfish / SoraPaper end
+     // Paper start - replace random
+     private static final class RandomRandomSource extends ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom {
+         public RandomRandomSource() {
+@@ -324,7 +_,7 @@
+     private static final EntityDataAccessor<Boolean> DATA_NO_GRAVITY = SynchedEntityData.defineId(Entity.class, EntityDataSerializers.BOOLEAN);
+     protected static final EntityDataAccessor<Pose> DATA_POSE = SynchedEntityData.defineId(Entity.class, EntityDataSerializers.POSE);
+     public static final EntityDataAccessor<Integer> DATA_TICKS_FROZEN = SynchedEntityData.defineId(Entity.class, EntityDataSerializers.INT);
+-    private EntityInLevelCallback levelCallback = EntityInLevelCallback.NULL;
++    public EntityInLevelCallback levelCallback = EntityInLevelCallback.NULL; // Leaves - private -> public
+     private final VecDeltaCodec packetPositionCodec = new VecDeltaCodec();
+     public boolean needsSync;
+     public boolean syncPosition;
+@@ -5084,6 +_,19 @@
+             this.setBoundingBox(this.makeBoundingBox());
+         }
+         // Paper end - Block invalid positions and bounding box
++        // Leaves start - Lithium Sleeping Block Entity
++        if (!dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES) return;
++        if (this instanceof ItemEntity) {
++            long sectionKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(this);
++            net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionItemEntityMovementTracker tracker = net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionItemEntityMovementTracker.itemEntityMovementTrackerMap.get(new net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionEntityMovementTracker.ChunkSectionIdentifier(sectionKey, level.getMinecraftWorld().uuid));
++            if (tracker != null) tracker.notifyAllListeners(level.getGameTime());
++        }
++        else if (this instanceof net.minecraft.world.entity.vehicle.ContainerEntity) {
++            long sectionKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(this);
++            net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionInventoryEntityTracker tracker = net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionInventoryEntityTracker.containerEntityMovementTrackerMap.get(new net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionEntityMovementTracker.ChunkSectionIdentifier(sectionKey, level.getMinecraftWorld().uuid));
++            if (tracker != null) tracker.notifyAllListeners(level.getGameTime());
++        }
++        // Leaves end - Lithium Sleeping Block Entity
+     }
+ 
+     public void checkDespawn() {
+@@ -5246,6 +_,13 @@
+     @Override
+     public void setLevelCallback(final EntityInLevelCallback levelCallback) {
+         this.levelCallback = levelCallback;
++        // Leaf start - Lithium - equipment tracking
++        if (this.levelCallback == EntityInLevelCallback.NULL) {
++            this.lithium$handleRemovedFromLevel(this.level());
++        } else {
++            this.lithium$handleAddedToLevel(this.level());
++        }
++        // Leaf end - Lithium - equipment tracking
+     }
+ 
+     @Override
+@@ -5386,6 +_,13 @@
+     protected @Nullable AABB modifyPassengerFluidInteractionBox(final AABB passengerBox) {
+         return passengerBox;
+     }
++
++    // Leaf start - Lithium - equipment tracking
++    @Override
++    public boolean lithium$isInLevel() {
++        return this.levelCallback != EntityInLevelCallback.NULL;
++    }
++    // Leaf end - Lithium - equipment tracking
+ 
+     private record EntityPathElement(Entity entity) implements ProblemReporter.PathElement {
+         @Override

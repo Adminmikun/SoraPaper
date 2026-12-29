@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/ai/navigation/WallClimberNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/WallClimberNavigation.java
+@@ -40,6 +_,7 @@
+ 
+     @Override
+     public void tick() {
++        this.leaf$preparePath(); // Kaiiju - petal - async path processing
+         if (!this.isDone()) {
+             super.tick();
+         } else {

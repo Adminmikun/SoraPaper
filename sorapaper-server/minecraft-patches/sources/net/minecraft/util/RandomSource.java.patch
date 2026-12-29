@@ -1,0 +1,48 @@
+--- a/net/minecraft/util/RandomSource.java
++++ b/net/minecraft/util/RandomSource.java
+@@ -11,22 +_,40 @@
+     @Deprecated
+     double GAUSSIAN_SPREAD_FACTOR = 2.297;
+ 
++    // Leaf / SoraPaper start - Faster random generator (preserves seeded worldgen parity when FASTER_RANDOM_WORLDGEN=false)
+     static RandomSource create() {
+-        return create(RandomSupport.generateUniqueSeed());
++        return dev.soramc.sorapaper.config.SoraStaticConfig.FASTER_RANDOM
++            ? new org.dreeam.leaf.util.math.random.FasterRandomSource(RandomSupport.generateUniqueSeed())
++            : new LegacyRandomSource(RandomSupport.generateUniqueSeed());
+     }
+ 
+     @Deprecated
+     static RandomSource createThreadSafe() {
+-        return new ThreadSafeLegacyRandomSource(RandomSupport.generateUniqueSeed());
++        return dev.soramc.sorapaper.config.SoraStaticConfig.FASTER_RANDOM
++            ? new org.dreeam.leaf.util.math.random.FasterRandomSource(RandomSupport.generateUniqueSeed())
++            : new ThreadSafeLegacyRandomSource(RandomSupport.generateUniqueSeed());
+     }
+ 
+     static RandomSource create(final long seed) {
+-        return new LegacyRandomSource(seed);
++        return dev.soramc.sorapaper.config.SoraStaticConfig.FASTER_RANDOM && dev.soramc.sorapaper.config.SoraStaticConfig.FASTER_RANDOM_WORLDGEN
++            ? new org.dreeam.leaf.util.math.random.FasterRandomSource(seed)
++            : new LegacyRandomSource(seed);
+     }
+ 
+     static RandomSource createThreadLocalInstance() {
+-        return new SingleThreadedRandomSource(ThreadLocalRandom.current().nextLong());
+-    }
++        return dev.soramc.sorapaper.config.SoraStaticConfig.FASTER_RANDOM
++            ? new org.dreeam.leaf.util.math.random.FasterRandomSource(RandomSupport.generateUniqueSeed())
++            : new SingleThreadedRandomSource(ThreadLocalRandom.current().nextLong());
++    }
++
++    static RandomSource createLegacy() {
++        return new LegacyRandomSource(RandomSupport.generateUniqueSeed());
++    }
++
++    static RandomSource createLegacy(final long seed) {
++        return new LegacyRandomSource(seed);
++    }
++    // Leaf / SoraPaper end
+ 
+     static RandomSource createThreadLocalInstance(final long seed) {
+         return new SingleThreadedRandomSource(seed);

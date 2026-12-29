@@ -1,0 +1,16 @@
+--- a/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java
++++ b/src/main/java/io/papermc/paper/configuration/GlobalConfiguration.java
+@@ -219,7 +_,12 @@
+ 
+         @PostProcess
+         private void postProcess() {
+-            ca.spottedleaf.moonrise.common.util.MoonriseCommon.adjustWorkerThreads(this.workerThreads, this.ioThreads);
++            // SoraPaper start - parameterize Moonrise threads from sorapaper.yml
++            final dev.soramc.sorapaper.config.SoraRuntimeConfig.Snapshot soraCfg = dev.soramc.sorapaper.config.SoraRuntimeConfig.get();
++            final int effectiveWorkers = this.workerThreads > 0 ? this.workerThreads : soraCfg.moonriseWorkerThreads();
++            final int effectiveIo = this.ioThreads > 0 ? this.ioThreads : soraCfg.moonriseIoThreads();
++            ca.spottedleaf.moonrise.common.util.MoonriseCommon.adjustWorkerThreads(effectiveWorkers, effectiveIo);
++            // SoraPaper end - parameterize Moonrise threads from sorapaper.yml
+         }
+     }
+ 

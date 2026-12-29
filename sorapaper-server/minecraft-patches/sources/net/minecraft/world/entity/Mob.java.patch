@@ -1,0 +1,69 @@
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -197,6 +_,17 @@
+         return malus == null ? pathType.getMalus() : malus;
+     }
+ 
++    // Kaiiju start - petal - async path processing
++    // [Extracted from Vanilla] See Mob#getPathfindingMalus
++    public float leaf$getPathfindingMalusWithOverride(final PathType pathType, final float ownMalus) {
++        if (this.getControlledVehicle() instanceof Mob riding && riding.shouldPassengersInheritMalus()) {
++            Float malus = riding.pathfindingMalus.get(pathType);
++            return malus == null ? pathType.getMalus() : malus;
++        }
++        return ownMalus;
++    }
++    // Kaiiju end - petal - async path processing
++
+     public void setPathfindingMalus(final PathType pathType, final float cost) {
+         this.pathfindingMalus.put(pathType, cost);
+     }
+@@ -253,10 +_,12 @@
+ 
+     @Override
+     public @Nullable LivingEntity getTarget() {
++        //if (Thread.currentThread().getName().contains("petal-async-pathfinding-thread")) return this.target; // Kaiiju - petal - async path processing - Don't reset target when async pathfinding! // Leaf - Don't need this
+         return this.asValidTarget(this.target);
+     }
+ 
+     public @Nullable LivingEntity getTargetUnchecked() {
++        //if (Thread.currentThread().getName().contains("petal-async-pathfinding-thread")) return this.target; // Kaiiju - petal - async path processing - Don't reset target when async pathfinding! // Leaf - Don't need this
+         return this.target;
+     }
+ 
+@@ -777,6 +_,35 @@
+         if (this.level().getDifficulty() == Difficulty.PEACEFUL && !this.getType().isAllowedInPeaceful()) {
+             this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+         } else if (!this.isPersistenceRequired() && !this.requiresCustomPersistence()) {
++            // Gale / SoraPaper start - SpatialGrid O(1) Mob#checkDespawn when >4 players
++            if (this.level() instanceof ServerLevel serverLevel && serverLevel.sorapaper$despawnIndex.isActive()) {
++                final MobCategory category = this.getType().getCategory();
++                final dev.soramc.sorapaper.perf.DespawnSpatialIndex index = serverLevel.sorapaper$despawnIndex;
++                final double x = this.getX();
++                final double y = this.getY();
++                final double z = this.getZ();
++                final int fx = Mth.floor(x);
++                final int fy = Mth.floor(y);
++                final int fz = Mth.floor(z);
++
++                if (index.hasPlayerWithinSoftRange(category, x, y, z, fx, fy, fz)) {
++                    this.noActionTime = 0;
++                    return;
++                }
++                if (!(this instanceof net.minecraft.world.entity.monster.PatrollingMonster) || index.hardMinLimit(category) >= 128) {
++                    if (!index.hasPlayerWithinHardRange(category, x, y, z, fx, fy, fz)) {
++                        if (this.removeWhenFarAway(Double.MAX_VALUE)) {
++                            this.discard(EntityRemoveEvent.Cause.DESPAWN);
++                        }
++                        return;
++                    }
++                    if (this.noActionTime > 600 && this.random.nextInt(800) == 0 && this.removeWhenFarAway(index.softHorizontalLimitSquared(category))) {
++                        this.discard(EntityRemoveEvent.Cause.DESPAWN);
++                    }
++                    return;
++                }
++            }
++            // Gale / SoraPaper end - SpatialGrid O(1) Mob#checkDespawn
+             Entity player = this.level().findNearbyPlayer(this, -1.0, EntitySelector.PLAYER_AFFECTS_SPAWNING); // Paper - Affects Spawning API
+             if (player != null) {
+                 // Paper start - Configurable despawn distances

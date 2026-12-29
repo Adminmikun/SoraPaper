@@ -1,0 +1,22 @@
+--- a/net/minecraft/world/entity/EntityType.java
++++ b/net/minecraft/world/entity/EntityType.java
+@@ -333,6 +_,19 @@
+         return this.descriptionId;
+     }
+ 
++    // SoraPaper start - cached registry key string for zero-allocation DAB blacklist lookups
++    private @Nullable String sorapaper$cachedKeyString;
++
++    public String sorapaper$getKeyString() {
++        String cached = this.sorapaper$cachedKeyString;
++        if (cached == null) {
++            cached = BuiltInRegistries.ENTITY_TYPE.getKey(this).toString();
++            this.sorapaper$cachedKeyString = cached;
++        }
++        return cached;
++    }
++    // SoraPaper end
++
+     public Component getDescription() {
+         if (this.description == null) {
+             this.description = Component.translatable(this.getDescriptionId());

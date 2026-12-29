@@ -1,0 +1,133 @@
+--- a/net/minecraft/world/entity/ai/behavior/SetClosestHomeAsWalkTarget.java
++++ b/net/minecraft/world/entity/ai/behavior/SetClosestHomeAsWalkTarget.java
+@@ -27,24 +_,54 @@
+     private static final int OK_DISTANCE_SQR = 4;
+ 
+     public static BehaviorControl<PathfinderMob> create(final float speedModifier) {
+-        Long2LongMap batchCache = new Long2LongOpenHashMap();
+-        MutableLong lastUpdate = new MutableLong(0L);
+-        return BehaviorBuilder.create(
+-            i -> i.group(i.absent(MemoryModuleType.WALK_TARGET), i.absent(MemoryModuleType.HOME))
+-                .apply(
+-                    i,
+-                    (walkTarget, home) -> (level, body, timestamp) -> {
+-                        if (level.getGameTime() - lastUpdate.longValue() < RATE) {
+-                            return false;
+-                        }
+-
++        return new SetClosestHomeAsWalkTargetBehavior(speedModifier);
++    }
++
++                // Kaiiju start - petal - async path processing
++                private static final class SetClosestHomeAsWalkTargetBehavior extends OneShot<PathfinderMob> {
++                    private final Long2LongMap batchCache = new Long2LongOpenHashMap();
++                    private long lastUpdate = 0L;
++                    private final float speedModifier;
++                    private org.dreeam.leaf.async.path.@org.jspecify.annotations.Nullable AsyncPath pending;
++                    private int stateInt;
++
++                    private SetClosestHomeAsWalkTargetBehavior(final float speedModifier) {
++                        this.speedModifier = speedModifier;
++                    }
++
++                    @Override
++                    public Set<MemoryModuleType<?>> getRequiredMemories() {
++                        return Set.of(MemoryModuleType.WALK_TARGET, MemoryModuleType.HOME);
++                    }
++
++                    @Override
++                    public boolean trigger(final net.minecraft.server.level.ServerLevel level, final PathfinderMob body, final long gameTime) {
++                        if (!body.getBrain().checkMemory(MemoryModuleType.WALK_TARGET, net.minecraft.world.entity.ai.memory.MemoryStatus.VALUE_ABSENT)) {
++                            pending = null;
++                            return false;
++                        }
++                        if (!body.getBrain().checkMemory(MemoryModuleType.HOME, net.minecraft.world.entity.ai.memory.MemoryStatus.VALUE_ABSENT)) {
++                            pending = null;
++                            return false;
++                        }
++
++                        if (pending != null) {
++                            if (!pending.isProcessed()) return false;
++                            processPath(speedModifier, batchCache, lastUpdate, body, level, level.getPoiManager(), stateInt, pending);
++                            pending = null;
++                            return true;
++                        }
++
++                        if (level.getGameTime() - lastUpdate < RATE) {
++                            return false;
++                        }
+                         PoiManager poiManager = level.getPoiManager();
+                         Optional<BlockPos> closest = poiManager.findClosest(
+                             p -> p.is(PoiTypes.HOME), body.blockPosition(), AcquirePoi.SCAN_RANGE, PoiManager.Occupancy.ANY
+                         );
+                         if (!closest.isEmpty() && !(closest.get().distSqr(body.blockPosition()) <= OK_DISTANCE_SQR)) {
+                             MutableInt triedCount = new MutableInt(0);
+-                            lastUpdate.setValue(level.getGameTime() + level.getRandom().nextInt(RATE));
++                            lastUpdate = (level.getGameTime() + level.getRandom().nextInt(20));
+                             Predicate<BlockPos> cacheTest = pos -> {
+                                 long key = pos.asLong();
+                                 if (batchCache.containsKey(key)) {
+@@ -55,7 +_,7 @@
+                                     return false;
+                                 }
+ 
+-                                batchCache.put(key, lastUpdate.longValue() + CACHE_TIMEOUT);
++                                batchCache.put(key, lastUpdate + CACHE_TIMEOUT);
+                                 return true;
+                             };
+                             Set<Pair<Holder<PoiType>, BlockPos>> pois = poiManager.findAllWithType(
+@@ -63,23 +_,43 @@
+                                 )
+                                 .collect(Collectors.toSet());
+                             Path path = AcquirePoi.findPathToPois(body, pois);
+-                            if (path != null && path.canReach()) {
+-                                BlockPos targetPos = path.getTarget();
+-                                Optional<Holder<PoiType>> type = poiManager.getType(targetPos);
+-                                if (type.isPresent()) {
+-                                    walkTarget.set(new WalkTarget(targetPos, speedModifier, 1));
+-                                    level.debugSynchronizers().updatePoi(targetPos);
+-                                }
+-                            } else if (triedCount.intValue() < BATCH_SIZE) {
+-                                batchCache.long2LongEntrySet().removeIf(entry -> entry.getLongValue() < lastUpdate.longValue());
++                            // Kaiiju start - petal - Async path processing
++                            if (path instanceof org.dreeam.leaf.async.path.AsyncPath path1 && !path1.isProcessed()) {
++                                this.pending = path1;
++                                this.stateInt = triedCount.intValue();
++                            } else {
++                                processPath(speedModifier, batchCache, lastUpdate, body, level, poiManager, triedCount.intValue(), path);
+                             }
++                            // Kaiiju end - petal - Async path processing
+ 
+                             return true;
+                         } else {
+                             return false;
+                         }
+                     }
+-                )
+-        );
++                }
++                // Kaiiju end - petal - async path processing
++
++    // Kaiiju start - petal - async path processing
++    // Extracted from `SetClosestHomeAsWalkTarget#create`
++    private static void processPath(final float speedModifier,
++                                    final Long2LongMap batchCache,
++                                    final long lastUpdate,
++                                    final PathfinderMob walkTarget,
++                                    final net.minecraft.server.level.ServerLevel level,
++                                    final PoiManager poiManager,
++                                    final int triedCount,
++                                    final @org.jspecify.annotations.Nullable Path path) {
++        if (path != null && path.canReach()) {
++            BlockPos targetPos = path.getTarget();
++            Optional<Holder<PoiType>> type = poiManager.getType(targetPos);
++            if (type.isPresent() && type.get().is(PoiTypes.HOME)) { // Revalidate after asynchronous processing
++                walkTarget.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(targetPos, speedModifier, 1));
++                level.debugSynchronizers().updatePoi(targetPos);
++            }
++        } else if (triedCount < BATCH_SIZE) {
++            batchCache.long2LongEntrySet().removeIf(entry -> entry.getLongValue() < lastUpdate);
++        }
+     }
++    // Kaiiju end - petal - async path processing
+ }

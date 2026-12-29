@@ -1,0 +1,89 @@
+--- a/net/minecraft/world/level/chunk/ChunkGenerator.java
++++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
+@@ -507,27 +_,69 @@
+     ) {
+         Map<Structure, LongSet> structures = structureManager.getAllStructuresAt(pos);
+ 
++        if (!structures.isEmpty()) // Leaf - optimise ChunkGenerator#getMobsAt
+         for (Entry<Structure, LongSet> entry : structures.entrySet()) {
+             Structure structure = entry.getKey();
+             StructureSpawnOverride override = structure.spawnOverrides().get(mobCategory);
+             if (override != null) {
+-                MutableBoolean inOverrideBox = new MutableBoolean(false);
+-                Predicate<StructureStart> check = override.boundingBox() == StructureSpawnOverride.BoundingBoxType.PIECE
+-                    ? start -> structureManager.structureHasPieceAt(pos, start)
+-                    : start -> start.getBoundingBox().isInside(pos);
+-                structureManager.fillStartsForStructure(structure, entry.getValue(), start -> {
+-                    if (inOverrideBox.isFalse() && check.test(start)) {
+-                        inOverrideBox.setTrue();
+-                    }
+-                });
+-                if (inOverrideBox.isTrue()) {
+-                    return override.spawns();
+-                }
+-            }
+-        }
+-
+-        return biome.value().getMobSettings().getMobs(mobCategory);
+-    }
++                // Leaf start - optimise ChunkGenerator#getMobsAt
++                for (long key : entry.getValue()) {
++                    // Leaf start - optimise mob spawning
++                    ChunkAccess access = structureManager.level.getChunk(ChunkPos.getX(key), ChunkPos.getZ(key), ChunkStatus.STRUCTURE_STARTS, false);
++                    if (access == null) continue;
++                    // Leaf end - optimise mob spawning
++                    // The first section pos param is unused in getStartForStructure
++                    StructureStart start = structureManager.getStartForStructure(
++                        null, structure, access // Leaf - optimise mob spawning
++                    );
++                    if (start != null && start.isValid()) {
++                        if (override.boundingBox() == StructureSpawnOverride.BoundingBoxType.PIECE
++                            ? structureManager.structureHasPieceAt(pos, start)
++                            : start.getBoundingBox().isInside(pos)) {
++                            return override.spawns();
++                        }
++                    }
++                }
++                // Leaf end - optimise ChunkGenerator#getMobsAt
++            }
++        }
++
++        return biome.value().getMobSettings().getMobs(mobCategory);
++    }
++
++    // Leaf start - optimize mob spawning
++    // Copied and modified from `getMobsAt`
++    public WeightedList<MobSpawnSettings.SpawnerData> getMobsAtChunk(
++        final Holder<Biome> biome, final StructureManager structureManager, final MobCategory mobCategory, final BlockPos pos, final ChunkAccess chunk
++    ) {
++        Map<Structure, LongSet> structures = ChunkPos.pack(pos) == chunk.coordinateKey ? structureManager.getAllStructuresAtChunk(chunk) : structureManager.getAllStructuresAt(pos);
++
++        if (!structures.isEmpty()) for (Entry<Structure, LongSet> entry : structures.entrySet()) {
++            Structure structure = entry.getKey();
++            StructureSpawnOverride override = structure.spawnOverrides().get(mobCategory);
++            if (override != null) {
++                // Leaf start - optimise ChunkGenerator#getMobsAt
++                for (long key : entry.getValue()) {
++                    ChunkAccess access = chunk.coordinateKey == key ? chunk : structureManager.level.getChunk(ChunkPos.getX(key), ChunkPos.getZ(key), ChunkStatus.STRUCTURE_STARTS, false);
++                    if (access == null) continue;
++                    StructureStart start = structureManager.getStartForStructure(
++                        null, structure, access
++                    );
++                    if (start != null && start.isValid()) {
++                        if (override.boundingBox() == StructureSpawnOverride.BoundingBoxType.PIECE
++                            ? structureManager.structureHasPieceAt(pos, start)
++                            : start.getBoundingBox().isInside(pos)) {
++                            return override.spawns();
++                        }
++                    }
++                }
++                // Leaf end - optimise ChunkGenerator#getMobsAt
++            }
++        }
++
++        return biome.value().getMobSettings().getMobs(mobCategory);
++    }
++    // Leaf end - optimize mob spawning
+ 
+     public void createStructures(
+         final RegistryAccess registryAccess,

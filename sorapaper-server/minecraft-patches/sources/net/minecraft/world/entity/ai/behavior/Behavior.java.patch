@@ -1,0 +1,63 @@
+--- a/net/minecraft/world/entity/ai/behavior/Behavior.java
++++ b/net/minecraft/world/entity/ai/behavior/Behavior.java
+@@ -11,11 +_,16 @@
+ public abstract class Behavior<E extends LivingEntity> implements BehaviorControl<E> {
+     public static final int DEFAULT_DURATION = 60;
+     protected final Map<MemoryModuleType<?>, MemoryStatus> entryCondition;
++    // Leaf start - Lithium - Reduce Brain memories lookup
++    private long cachedMemoryModCount = -1L;
++    private boolean cachedHasRequiredMemoryState;
++    // Leaf end - Lithium - Reduce Brain memories lookup
+     private Behavior.Status status = Behavior.Status.STOPPED;
+     private long endTimestamp;
+     private final int minDuration;
+     private final int maxDuration;
+     private final String configKey; // Paper - configurable behavior tick rate and timings
++    private int tickRateCache = Integer.MIN_VALUE; // Kaiiju - petal - async path processing
+ 
+     public Behavior(final Map<MemoryModuleType<?>, MemoryStatus> entryCondition) {
+         this(entryCondition, DEFAULT_DURATION);
+@@ -52,8 +_,12 @@
+     @Override
+     public final boolean tryStart(final ServerLevel level, final E body, final long timestamp) {
+         // Paper start - configurable behavior tick rate and timings
+-        int tickRate = java.util.Objects.requireNonNullElse(level.paperConfig().tickRates.behavior.get(body.getType(), this.configKey), -1);
+-        if (tickRate > -1 && timestamp < this.endTimestamp + tickRate) {
++        // Kaiiju start - petal - async path processing
++        if (tickRateCache == Integer.MIN_VALUE) {
++            tickRateCache = java.util.Objects.requireNonNullElse(level.paperConfig().tickRates.behavior.get(body.getType(), this.configKey), -1);
++        }
++        if (tickRateCache > -1 && timestamp < this.endTimestamp + tickRateCache) {
++        // Kaiiju end - petal - async path processing
+             return false;
+         }
+         // Paper end - configurable behavior tick rate and timings
+@@ -110,15 +_,25 @@
+     }
+ 
+     protected boolean hasRequiredMemories(final E body) {
++        // Leaf start - Lithium - Reduce Brain memories lookup
++        net.minecraft.world.entity.ai.Brain<?> brain = body.getBrain();
++        long modCount = brain.lithium$getMemoryValueModCount();
++        if (this.cachedMemoryModCount == modCount) {
++            return this.cachedHasRequiredMemoryState;
++        }
++        this.cachedMemoryModCount = modCount;
++        // Leaf end - Lithium - Reduce Brain memories lookup
+         for (Entry<MemoryModuleType<?>, MemoryStatus> entry : this.entryCondition.entrySet()) {
+             MemoryModuleType<?> memoryType = entry.getKey();
+             MemoryStatus requiredStatus = entry.getValue();
+-            if (!body.getBrain().checkMemory(memoryType, requiredStatus)) {
+-                return false;
++            // Leaf start - Lithium - Reduce Brain memories lookup
++            if (!brain.checkMemory(memoryType, requiredStatus)) {
++                return this.cachedHasRequiredMemoryState = false;
++                // Leaf end - Lithium - Reduce Brain memories lookup
+             }
+         }
+ 
+-        return true;
++        return this.cachedHasRequiredMemoryState = true; // Leaf - Lithium - Reduce Brain memories lookup
+     }
+ 
+     public enum Status {

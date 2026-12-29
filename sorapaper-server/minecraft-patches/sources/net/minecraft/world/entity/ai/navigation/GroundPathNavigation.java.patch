@@ -1,0 +1,28 @@
+--- a/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
+@@ -24,9 +_,25 @@
+         super(mob, level);
+     }
+ 
++    // Kaiiju start - petal - async path processing
++    protected static final org.dreeam.leaf.async.path.NodeEvaluatorGenerator NODE_EVALUATOR_GENERATOR = (org.dreeam.leaf.async.path.NodeEvaluatorFeatures nodeEvaluatorFeatures) -> {
++        WalkNodeEvaluator nodeEvaluator = new WalkNodeEvaluator();
++        nodeEvaluator.setCanPassDoors(nodeEvaluatorFeatures.canPassDoors());
++        nodeEvaluator.setCanFloat(nodeEvaluatorFeatures.canFloat());
++        nodeEvaluator.setCanWalkOverFences(nodeEvaluatorFeatures.canWalkOverFences());
++        nodeEvaluator.setCanOpenDoors(nodeEvaluatorFeatures.canOpenDoors());
++        return nodeEvaluator;
++    };
++    // Kaiiju end - petal - async path processing
++
+     @Override
+     protected PathFinder createPathFinder(final int maxVisitedNodes) {
+         this.nodeEvaluator = new WalkNodeEvaluator();
++        // Kaiiju start - petal - async path processing
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING) {
++            return new PathFinder(this.nodeEvaluator, maxVisitedNodes, NODE_EVALUATOR_GENERATOR);
++        }
++        // Kaiiju end - petal - async path processing
+         return new PathFinder(this.nodeEvaluator, maxVisitedNodes);
+     }
+ 

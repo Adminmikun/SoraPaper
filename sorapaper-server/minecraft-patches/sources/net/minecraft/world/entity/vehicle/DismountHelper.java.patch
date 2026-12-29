@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/vehicle/DismountHelper.java
++++ b/net/minecraft/world/entity/vehicle/DismountHelper.java
+@@ -55,7 +_,7 @@
+ 
+     public static VoxelShape nonClimbableShape(final BlockGetter level, final BlockPos pos) {
+         BlockState blockState = level.getBlockState(pos);
+-        return !blockState.is(BlockTags.CLIMBABLE) && (!(blockState.getBlock() instanceof TrapDoorBlock) || !blockState.getValue(TrapDoorBlock.OPEN))
++        return ((blockState.tagFlag & (org.dreeam.leaf.util.BlockMasks.TRAP_DOOR_CL_OPEN | org.dreeam.leaf.util.BlockMasks.CLIMBABLE_TAG)) == 0) // Leaf - Cache block state tags
+             ? blockState.getCollisionShape(level, pos)
+             : Shapes.empty();
+     }

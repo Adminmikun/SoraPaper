@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
++++ b/net/minecraft/world/entity/ai/behavior/PoiCompetitorScan.java
+@@ -20,7 +_,7 @@
+                     (jobSite, nearestEntities) -> (level, body, timestamp) -> {
+                         GlobalPos pos = i.get(jobSite);
+                         level.getPoiManager()
+-                            .getType(pos.pos())
++                            .getTypeIfLoaded(pos.pos()) // Leaf - Don't load POI for competitor scan
+                             .ifPresent(
+                                 // Paper start - Improve performance of PoiCompetitorScan by unrolling stream
+                                 // The previous logic used Stream#reduce to simulate a form of single-iteration bubble sort

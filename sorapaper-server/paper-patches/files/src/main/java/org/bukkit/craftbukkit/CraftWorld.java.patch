@@ -1,0 +1,41 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+@@ -174,7 +_,8 @@
+     private final @Nullable BiomeProvider biomeProvider;
+     private final List<BlockPopulator> populators = new ArrayList<>();
+     private final BlockMetadataStore blockMetadata = new BlockMetadataStore(this);
+-    private final Object2IntOpenHashMap<SpawnCategory> spawnCategoryLimit = new Object2IntOpenHashMap<>();
++    private static final SpawnCategory[] SPAWN_CATEGORIES = SpawnCategory.values(); // Leaf - optimize mob spawning
++    private final int[] spawnCategoryLimit = new int[SPAWN_CATEGORIES.length]; // Leaf - optimize mob spawning
+     private final ServerLevel world;
+     private final NamespacedKey key;
+     private final Environment environment;
+@@ -301,8 +_,9 @@
+         this.biomeProvider = biomeProvider;
+ 
+         this.environment = environment;
++        Arrays.fill(spawnCategoryLimit, -1); // Leaf - optimize mob spawning
+         // Paper start - per world spawn limits
+-        for (SpawnCategory spawnCategory : SpawnCategory.values()) {
++        for (SpawnCategory spawnCategory : SPAWN_CATEGORIES) { // Leaf - optimize mob spawning
+             if (CraftSpawnCategory.isValidForLimits(spawnCategory)) {
+                 setSpawnLimit(spawnCategory, this.world.paperConfig().entities.spawning.spawnLimits.getInt(CraftSpawnCategory.toNMS(spawnCategory)));
+             }
+@@ -1528,7 +_,7 @@
+     }
+ 
+     public final int getSpawnLimitUnsafe(final SpawnCategory spawnCategory) {
+-        int limit = this.spawnCategoryLimit.getOrDefault(spawnCategory, -1);
++        int limit = this.spawnCategoryLimit[spawnCategory.ordinal()]; // Leaf - optimize mob spawning
+         if (limit < 0) {
+             limit = this.server.getSpawnLimitUnsafe(spawnCategory);
+         }
+@@ -1540,7 +_,7 @@
+         Preconditions.checkArgument(spawnCategory != null, "SpawnCategory cannot be null");
+         Preconditions.checkArgument(CraftSpawnCategory.isValidForLimits(spawnCategory), "SpawnCategory.%s are not supported", spawnCategory);
+ 
+-        this.spawnCategoryLimit.put(spawnCategory, limit);
++        this.spawnCategoryLimit[spawnCategory.ordinal()] = limit; // Leaf - optimize mob spawning
+     }
+ 
+     @Override

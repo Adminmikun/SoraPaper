@@ -1,0 +1,167 @@
+--- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+@@ -37,6 +_,7 @@
+     protected final Mob mob;
+     protected final Level level;
+     protected @Nullable Path path;
++    private @Nullable Path leaf$preparedPath; // Kaiiju - petal - async path processing - Prepare each installed asynchronous path once
+     protected double speedModifier;
+     protected int tick;
+     protected int lastStuckCheck;
+@@ -102,8 +_,10 @@
+         if (this.level.getGameTime() - this.timeLastRecompute <= 20L || !this.canUpdatePath()) {
+             this.hasDelayedRecomputation = true;
+         } else if (this.targetPos != null) {
+-            this.path = null;
+-            this.path = this.createPath(this.targetPos, this.reachRange);
++            // Kaiiju start - petal - async path processing
++            this.leaf$setPath(null);
++            this.leaf$setPath(this.createPath(this.targetPos, this.reachRange));
++            // Kaiiju end - petal - async path processing
+             this.timeLastRecompute = this.level.getGameTime();
+             this.hasDelayedRecomputation = false;
+         }
+@@ -167,6 +_,12 @@
+             return null;
+         }
+ 
++        // Kaiiju start - petal - async path processing - catch early if it's still processing these positions let it keep processing
++        if (this.path instanceof org.dreeam.leaf.async.path.AsyncPath asyncPath && !asyncPath.isProcessed() && asyncPath.hasSameProcessingPositions(targets)) {
++            return this.path;
++        }
++        // Kaiiju end - petal - async path processing
++
+         if (this.path != null && !this.path.isDone() && targets.contains(this.targetPos)) {
+             return this.path;
+         }
+@@ -195,11 +_,18 @@
+         PathNavigationRegion region = new PathNavigationRegion(this.level, fromPos.offset(-radius, -radius, -radius), fromPos.offset(radius, radius, radius));
+         Path path = this.pathFinder.findPath(region, this.mob, targets, maxPathLength, reachRange, this.maxVisitedNodesMultiplier);
+         profiler.pop();
+-        if (path != null && path.getTarget() != null) {
+-            this.targetPos = path.getTarget();
+-            this.reachRange = reachRange;
+-            this.resetStuckTimeout();
++        // Kaiiju start - petal - async path processing - do tasks after the path is installed
++        if (path != null) {
++            path.leaf$reachRange = reachRange;
++            if (path instanceof org.dreeam.leaf.async.path.AsyncPath) {
++                if (!path.isProcessed()) path.target = targets.iterator().next();
++            } else if (path.getTarget() != null) {
++                this.targetPos = path.getTarget();
++                this.reachRange = reachRange;
++                this.resetStuckTimeout();
++            }
+         }
++        // Kaiiju end - petal - async path processing - do tasks after the path is installed
+ 
+         return path;
+     }
+@@ -239,22 +_,26 @@
+ 
+     public boolean moveTo(final @Nullable Path newPath, final double speedModifier) {
+         if (newPath == null) {
+-            this.path = null;
++            this.leaf$setPath(null); // Kaiiju - petal - async path processing
+             return false;
+         }
+ 
+         if (!newPath.sameAs(this.path)) {
+-            this.path = newPath;
+-        }
+-
+-        if (this.isDone()) {
+-            return false;
+-        }
+-
+-        this.trimPath();
+-        if (this.path.getNodeCount() <= 0) {
+-            return false;
+-        }
++            this.leaf$setPath(newPath); // Kaiiju - petal - async path processing
++        }
++
++        // Kaiiju start - petal - async path processing - Finish preparing asynchronous paths before following them
++        final Path installedPath = this.path;
++        if (installedPath == null) return false;
++        final boolean needsAsyncPreparation = installedPath instanceof org.dreeam.leaf.async.path.AsyncPath && this.leaf$preparedPath != installedPath;
++        if (installedPath.isProcessed()) {
++            if (this.path != installedPath || !this.leaf$preparePath()) return false;
++            if (!needsAsyncPreparation) {
++                this.trimPath(); // keep trimming on repeated moveTo calls, also see avoidSun
++                if (this.path != installedPath || installedPath.getNodeCount() <= 0) return false;
++            }
++        }
++        // Kaiiju end - petal - async path processing - Finish preparing asynchronous paths before following them
+ 
+         this.speedModifier = speedModifier;
+         Vec3 mobPos = this.getTempMobPos();
+@@ -263,6 +_,34 @@
+         return true;
+     }
+ 
++    // Kaiiju start - petal - async path processing
++    private void leaf$setPath(final @Nullable Path path) {
++        this.path = path;
++        this.leaf$preparedPath = null;
++        if (path instanceof org.dreeam.leaf.async.path.AsyncPath) {
++            this.targetPos = path.target; // The initial candidate is available without blocking on an AsyncPath getter
++            if (path.leaf$reachRange >= 0) this.reachRange = path.leaf$reachRange;
++        }
++    }
++
++    public boolean leaf$preparePath() {
++        final Path installedPath = this.path;
++        if (installedPath == null || !installedPath.isProcessed() || this.path != installedPath) return false;
++        if (this.leaf$preparedPath != installedPath) {
++            this.leaf$preparedPath = installedPath;
++            if (installedPath instanceof org.dreeam.leaf.async.path.AsyncPath) {
++                if (installedPath.getTarget() != null) {
++                    this.targetPos = installedPath.getTarget();
++                    if (installedPath.leaf$reachRange >= 0) this.reachRange = installedPath.leaf$reachRange;
++                    this.resetStuckTimeout();
++                }
++                if (!installedPath.isDone()) this.trimPath();
++            }
++        }
++        return this.path == installedPath && !installedPath.isDone();
++    }
++    // Kaiiju end - petal - async path processing
++
+     public @Nullable Path getPath() {
+         return this.path;
+     }
+@@ -272,6 +_,7 @@
+         if (this.hasDelayedRecomputation) {
+             this.recomputePath();
+         }
++        if (!this.leaf$preparePath()) return; // Kaiiju - petal - async path processing - skip pathfinding if we're still processing
+ 
+         if (!this.isDone()) {
+             if (this.canUpdatePath()) {
+@@ -297,6 +_,7 @@
+     }
+ 
+     protected void followThePath() {
++        if (!this.path.isProcessed()) return; // Kaiiju - petal - async path processing - skip if not processed
+         Vec3 mobPos = this.getTempMobPos();
+         this.maxDistanceToWaypoint = this.mob.getBbWidth() > 0.75F ? this.mob.getBbWidth() / 2.0F : 0.75F - this.mob.getBbWidth() / 2.0F;
+         Vec3i currentNodePos = this.path.getNextNodePos();
+@@ -398,7 +_,7 @@
+     }
+ 
+     public void stop() {
+-        this.path = null;
++        this.leaf$setPath(null); // Kaiiju - petal - async path processing
+     }
+ 
+     protected abstract Vec3 getTempMobPos();
+@@ -457,7 +_,7 @@
+     public boolean shouldRecomputePath(final BlockPos pos) {
+         if (this.hasDelayedRecomputation) {
+             return false;
+-        } else if (this.path != null && !this.path.isDone() && this.path.getNodeCount() != 0) {
++        } else if (this.path != null && this.path.isProcessed() && !this.path.isDone() && this.path.getNodeCount() != 0) { // Kaiiju - petal - async path processing - Skip if not processed
+             Node target = this.path.getEndNode();
+             Vec3 middlePos = new Vec3((target.x + this.mob.getX()) / 2.0, (target.y + this.mob.getY()) / 2.0, (target.z + this.mob.getZ()) / 2.0);
+             return pos.closerToCenterThan(middlePos, this.path.getNodeCount() - this.path.getNextNodeIndex());

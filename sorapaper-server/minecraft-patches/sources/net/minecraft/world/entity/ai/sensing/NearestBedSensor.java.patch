@@ -1,0 +1,84 @@
+--- a/net/minecraft/world/entity/ai/sensing/NearestBedSensor.java
++++ b/net/minecraft/world/entity/ai/sensing/NearestBedSensor.java
+@@ -26,9 +_,13 @@
+     private final Long2LongMap batchCache = new Long2LongOpenHashMap();
+     private int triedCount;
+     private long lastUpdate;
++    org.dreeam.leaf.async.path.@org.jspecify.annotations.Nullable AsyncPath pending; // Kaiiju - petal - async path processing
++    private int scanTimer; // Kaiiju - petal - async path processing
++    private int rateCache = Integer.MIN_VALUE; // Kaiiju - petal - async path processing
+ 
+     public NearestBedSensor() {
+         super(20);
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING) { this.scanRateCache = 1; } // Kaiiju - petal - async path processing
+     }
+ 
+     @Override
+@@ -38,6 +_,28 @@
+ 
+     @Override
+     protected void doTick(final ServerLevel level, final Mob body) {
++        // Kaiiju start - petal - async path processing
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING && scanTimer > 0) {
++            --scanTimer; // Keep updating scan interval while path is pending
++        }
++        if (pending != null && !body.isBaby()) {
++            pending = null;
++        }
++        if (pending != null) {
++            if (!pending.isProcessed()) return;
++            processPath(body, level.getPoiManager(), pending);
++            pending = null;
++        }
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING) {
++            if (scanTimer > 0) {
++                return;
++            }
++            if (rateCache == Integer.MIN_VALUE) {
++                rateCache = getScanRate(level, body);
++            }
++            scanTimer = rateCache;
++        }
++        // Kaiiju end - petal - async path processing
+         if (body.isBaby()) {
+             this.triedCount = 0;
+             this.lastUpdate = level.getGameTime() + level.getRandom().nextInt(20);
+@@ -60,15 +_,27 @@
+                 )
+                 .collect(Collectors.toSet());
+             Path path = AcquirePoi.findPathToPois(body, pois);
+-            if (path != null && path.canReach()) {
+-                BlockPos targetPos = path.getTarget();
+-                Optional<Holder<PoiType>> type = poiManager.getType(targetPos);
+-                if (type.isPresent()) {
+-                    body.getBrain().setMemory(MemoryModuleType.NEAREST_BED, targetPos);
+-                }
+-            } else if (this.triedCount < 5) {
+-                this.batchCache.long2LongEntrySet().removeIf(entry -> entry.getLongValue() < this.lastUpdate);
+-            }
+-        }
+-    }
++            // Kaiiju start - petal - async path processing
++            if (path instanceof org.dreeam.leaf.async.path.AsyncPath path1 && !path1.isProcessed()) {
++                this.pending = path1;
++            } else {
++                this.processPath(body, poiManager, path);
++            }
++            // Kaiiju end - petal - async path processing
++        }
++    }
++
++    // Kaiiju start - petal - async path processing
++    private void processPath(final Mob body, final PoiManager poiManager, final @org.jspecify.annotations.Nullable Path path) {
++        if (path != null && path.canReach()) {
++            BlockPos targetPos = path.getTarget();
++            Optional<Holder<PoiType>> type = poiManager.getType(targetPos);
++            if (type.isPresent() && type.get().is(PoiTypes.HOME)) { // Revalidate after async processing
++                body.getBrain().setMemory(MemoryModuleType.NEAREST_BED, targetPos);
++            }
++        } else if (this.triedCount < 5) {
++            this.batchCache.long2LongEntrySet().removeIf(entry -> entry.getLongValue() < this.lastUpdate);
++        }
++    }
++    // Kaiiju end - petal - async path processing
+ }

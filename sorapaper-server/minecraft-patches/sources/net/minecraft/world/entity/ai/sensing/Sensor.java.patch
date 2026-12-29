@@ -1,0 +1,34 @@
+--- a/net/minecraft/world/entity/ai/sensing/Sensor.java
++++ b/net/minecraft/world/entity/ai/sensing/Sensor.java
+@@ -29,6 +_,7 @@
+     private final int scanRate;
+     private long timeToTick;
+     private final String configKey; // Paper - configurable sensor tick rate and timings
++    protected int scanRateCache = Integer.MIN_VALUE; // Kaiiju - petal - async path processing
+ 
+     public Sensor(final int scanRate) {
+         // Paper start - configurable sensor tick rate and timings
+@@ -52,11 +_,22 @@
+ 
+     public final void tick(final ServerLevel level, final E body) {
+         if (--this.timeToTick <= 0L) {
+-            this.timeToTick = java.util.Objects.requireNonNullElse(level.paperConfig().tickRates.sensor.get(body.getType(), this.configKey), this.scanRate); // Paper - configurable sensor tick rate and timings
++            // Kaiiju start - petal - async path processing
++            if (scanRateCache == Integer.MIN_VALUE) {
++                scanRateCache = getScanRate(level, body);
++            }
++            // Kaiiju end - petal - async path processing
++            this.timeToTick = scanRateCache;
+             this.updateTargetingConditionRanges(body);
+             this.doTick(level, body);
+         }
+     }
++
++    // Kaiiju start - petal - async path processing
++    public final int getScanRate(ServerLevel level, final E body) {
++        return java.util.Objects.requireNonNullElse(level.paperConfig().tickRates.sensor.get(body.getType(), this.configKey), this.scanRate); // Paper - configurable sensor tick rate and timings
++    }
++    // Kaiiju end - petal - async path processing
+ 
+     private void updateTargetingConditionRanges(final E body) {
+         double followRange = body.getAttributeValue(Attributes.FOLLOW_RANGE);

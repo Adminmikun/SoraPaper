@@ -1,0 +1,21 @@
+--- a/net/minecraft/world/entity/decoration/ArmorStand.java
++++ b/net/minecraft/world/entity/decoration/ArmorStand.java
+@@ -93,7 +_,7 @@
+     // Paper start - Allow ArmorStands not to tick
+     public boolean canTick = true;
+     public boolean canTickSetByAPI = false;
+-    private boolean noTickEquipmentDirty = false;
++    public boolean noTickEquipmentDirty = false; // Leaf - Lithium - equipment tracking (private -> public)
+     // Paper end - Allow ArmorStands not to tick
+ 
+     public ArmorStand(final EntityType<? extends ArmorStand> type, final Level level) {
+@@ -552,8 +_,8 @@
+     public void tick() {
+         if (!this.canTick) {
+             if (this.noTickEquipmentDirty) {
+-                this.noTickEquipmentDirty = false;
+                 this.detectEquipmentUpdates();
++                this.noTickEquipmentDirty = false; // Leaf - Lithium - equipment tracking
+             }
+ 
+             return;

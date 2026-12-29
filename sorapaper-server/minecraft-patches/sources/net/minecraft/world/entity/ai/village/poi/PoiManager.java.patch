@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
++++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+@@ -414,6 +_,12 @@
+         return this.getOrLoad(SectionPos.asLong(pos)).flatMap(section -> section.getType(pos));
+     }
+ 
++    // Leaf start - Don't load POI for competitor scan
++    public Optional<Holder<PoiType>> getTypeIfLoaded(final BlockPos pos) {
++        return this.get(SectionPos.asLong(pos)).flatMap(section -> section.getType(pos));
++    }
++    // Leaf end - Don't load POI for competitor scan
++
+     @VisibleForDebug
+     public @Nullable DebugPoiInfo getDebugPoiInfo(final BlockPos pos) {
+         return this.getOrLoad(SectionPos.asLong(pos)).flatMap(section -> section.getDebugPoiInfo(pos)).orElse(null);

@@ -1,0 +1,14 @@
+--- a/net/minecraft/server/network/EventLoopGroupHolder.java
++++ b/net/minecraft/server/network/EventLoopGroupHolder.java
+@@ -104,7 +_,10 @@
+     protected abstract IoHandlerFactory ioHandlerFactory();
+ 
+     private EventLoopGroup createEventLoopGroup() {
+-        return new MultiThreadIoEventLoopGroup(this.createThreadFactory(), this.ioHandlerFactory());
++        // SoraPaper start - parameterize Netty I/O threads via sorapaper.yml
++        final int nThreads = this == LOCAL ? 0 : dev.soramc.sorapaper.config.SoraRuntimeConfig.get().nettyIoThreads();
++        return new MultiThreadIoEventLoopGroup(nThreads, this.createThreadFactory(), this.ioHandlerFactory());
++        // SoraPaper end - parameterize Netty I/O threads via sorapaper.yml
+     }
+ 
+     public EventLoopGroup eventLoopGroup() {

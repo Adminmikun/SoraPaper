@@ -1,0 +1,249 @@
+package dev.soramc.sorapaper.command;
+
+import ca.spottedleaf.common.time.TickData;
+import com.mojang.brigadier.Command;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import dev.soramc.sorapaper.config.SoraConfigBootstrap;
+import dev.soramc.sorapaper.config.SoraRuntimeConfig;
+import dev.soramc.sorapaper.config.SoraStaticConfig;
+import dev.soramc.sorapaper.simd.SIMDDetection;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import org.bukkit.command.CommandSender;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+import java.text.DecimalFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+import static net.kyori.adventure.text.Component.text;
+import static net.kyori.adventure.text.format.NamedTextColor.AQUA;
+import static net.kyori.adventure.text.format.NamedTextColor.GOLD;
+import static net.kyori.adventure.text.format.NamedTextColor.GRAY;
+import static net.kyori.adventure.text.format.NamedTextColor.GREEN;
+import static net.kyori.adventure.text.format.NamedTextColor.RED;
+import static net.kyori.adventure.text.format.NamedTextColor.WHITE;
+import static net.kyori.adventure.text.format.NamedTextColor.YELLOW;
+
+/**
+ * Administrative Brigadier command {@code /sorapaper reload|status|mspt} using Adventure components.
+ */
+@NullMarked
+public final class SoraPaperCommand {
+    public static final String DESCRIPTION = "Inspect and reload SoraPaper runtime performance settings";
+    public static final String PERMISSION_BASE = "sorapaper.command.admin";
+
+    private static final DecimalFormat DF = new DecimalFormat("########0.0");
+    private static final DecimalFormat DF2 = new DecimalFormat("0.00");
+    private static final Component SLASH = text("/", GRAY);
+
+    /**
+     * Decoupled snapshot view for Adaptive Scaler status (registered by SoraAdaptiveScaler in Wave 2).
+     */
+    public record AdaptiveScalerView(
+        double meanMspt,
+        double p95Mspt,
+        double trackingMultiplier,
+        int simulationDistance,
+        int viewDistance
+    ) {
+    }
+
+    /**
+     * Decoupled per-world TickData view (registered once PWT/per-world MSPT tracking is wired).
+     */
+    public record WorldTickDataView(
+        TickData tickTimes5s,
+        TickData tickTimes10s,
+        TickData tickTimes1m
+    ) {
+    }
+
+    private static volatile Supplier<Map<String, AdaptiveScalerView>> adaptiveScalerProvider = Map::of;
+    private static volatile Function<ServerLevel, @Nullable WorldTickDataView> worldTickDataProvider = level -> null;
+
+    private SoraPaperCommand() {
+    }
+
+    public static void setAdaptiveScalerProvider(final Supplier<Map<String, AdaptiveScalerView>> provider) {
+        adaptiveScalerProvider = provider != null ? provider : Map::of;
+    }
+
+    public static void setWorldTickDataProvider(final Function<ServerLevel, @Nullable WorldTickDataView> provider) {
+        worldTickDataProvider = provider != null ? provider : level -> null;
+    }
+
+    public static LiteralCommandNode<CommandSourceStack> create() {
+        final SoraPaperCommand cmd = new SoraPaperCommand();
+        return Commands.literal("sorapaper")
+            .requires(src -> src.getSender().hasPermission(PERMISSION_BASE))
+            .executes(cmd::executeStatus)
+            .then(Commands.literal("status")
+                .requires(src -> src.getSender().hasPermission(PERMISSION_BASE) || src.getSender().hasPermission("sorapaper.command.status"))
+                .executes(cmd::executeStatus))
+            .then(Commands.literal("reload")
+                .requires(src -> src.getSender().hasPermission(PERMISSION_BASE) || src.getSender().hasPermission("sorapaper.command.reload"))
+                .executes(cmd::executeReload))
+            .then(Commands.literal("mspt")
+                .requires(src -> src.getSender().hasPermission(PERMISSION_BASE) || src.getSender().hasPermission("sorapaper.command.mspt"))
+                .executes(cmd::executeMspt))
+            .build();
+    }
+
+    private int executeReload(final CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        SoraConfigBootstrap.reload();
+        SoraRuntimeConfig.Snapshot rt = SoraRuntimeConfig.get();
+
+        sender.sendMessage(text("[SoraPaper] ", AQUA)
+            .append(text("Reloaded runtime configuration from ", GREEN))
+            .append(text(SoraConfigBootstrap.getConfigPath().toString(), WHITE)));
+        sender.sendMessage(text("  Mode: ", GRAY)
+            .append(text(rt.deploymentMode().name().toLowerCase(), YELLOW))
+            .append(text(" | DAB max-freq: ", GRAY)).append(text(rt.dabMaxTickFreq(), WHITE))
+            .append(text(" | Adaptive Scaler: ", GRAY)).append(boolComp(rt.adaptiveScalerEnabled())));
+        sender.sendMessage(text("  Note: static-final hot-path flags and thread-pool sizes require a full restart.", GRAY));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int executeStatus(final CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        MinecraftServer server = MinecraftServer.getServer();
+        SoraRuntimeConfig.Snapshot rt = SoraRuntimeConfig.get();
+
+        sender.sendMessage(text("===== SoraPaper 26.2 Status =====", AQUA));
+
+        // Deployment mode & compression alignment
+        int compThreshold = server.getCompressionThreshold();
+        Component compStatus = (rt.isProxyMode() && compThreshold >= 0)
+            ? text("WARNING: compression=" + compThreshold + " (set -1 behind proxy!)", RED)
+            : text("compression=" + compThreshold, GREEN);
+        sender.sendMessage(text("Deployment: ", GOLD)
+            .append(text(rt.deploymentMode().name().toLowerCase(), YELLOW))
+            .append(text(" | ", GRAY))
+            .append(compStatus)
+            .append(text(" | Bedrock prefix: ", GRAY))
+            .append(text(rt.bedrockUuidPrefix(), WHITE)));
+
+        // Thread budgets
+        sender.sendMessage(text("Threads: ", GOLD)
+            .append(text("moonrise(io=" + rt.moonriseIoThreads() + ", worker=" + rt.moonriseWorkerThreads() + ")", WHITE))
+            .append(text(" | netty=" + rt.nettyIoThreads(), WHITE))
+            .append(text(" | spawn=" + rt.asyncMobSpawningThreads(), WHITE))
+            .append(text(" | path=" + (SoraStaticConfig.ASYNC_PATHFINDING ? rt.asyncPathfindingThreads() : "off"), WHITE))
+            .append(text(" | tracker=" + (SoraStaticConfig.ASYNC_ENTITY_TRACKER ? rt.asyncEntityTrackerThreads() : "off"), WHITE))
+            .append(text(" | pwt=" + (SoraStaticConfig.PARALLEL_WORLD_TICKING ? rt.parallelWorldTickingThreads() : "off"), WHITE)));
+
+        // Active static-final flags
+        sender.sendMessage(text("Layer 1/2 Flags: ", GOLD)
+            .append(text("SleepingBE=", GRAY)).append(boolComp(SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES))
+            .append(text(" C2ME-DFC=", GRAY)).append(boolComp(SoraStaticConfig.C2ME_DENSITY_COMPILER))
+            .append(text(" PathCache=", GRAY)).append(text(SoraStaticConfig.PATH_TYPE_CACHE_SIZE, WHITE))
+            .append(text(" DAB=", GRAY)).append(boolComp(SoraStaticConfig.DAB_ENABLED))
+            .append(text(" AsyncSpawn=", GRAY)).append(boolComp(SoraStaticConfig.ASYNC_MOB_SPAWNING))
+            .append(text(" AsyncPath=", GRAY)).append(boolComp(SoraStaticConfig.ASYNC_PATHFINDING)));
+
+        boolean ioUringEffective = SoraRuntimeConfig.shouldEnableIoUring(SoraStaticConfig.NETWORK_IO_URING, true, compThreshold);
+        sender.sendMessage(text("Layer 3/4/FPS Flags: ", GOLD)
+            .append(text("PriorityFlush=", GRAY)).append(boolComp(SoraStaticConfig.NETWORK_PRIORITY_FLUSH))
+            .append(text(" LazyExec=", GRAY)).append(boolComp(SoraStaticConfig.NETWORK_LAZY_EXECUTE_NON_FLUSH))
+            .append(text(" io_uring=", GRAY)).append(SoraStaticConfig.NETWORK_IO_URING && !ioUringEffective ? text("FALLBACK(epoll)", YELLOW) : boolComp(ioUringEffective))
+            .append(text(" SafePkt=", GRAY)).append(boolComp(SoraStaticConfig.SAFE_REDUCE_USELESS_PACKETS))
+            .append(text(" AsyncTracker=", GRAY)).append(boolComp(SoraStaticConfig.ASYNC_ENTITY_TRACKER))
+            .append(text(" PWT=", GRAY)).append(boolComp(SoraStaticConfig.PARALLEL_WORLD_TICKING)));
+
+        sender.sendMessage(text("SIMD: ", GOLD).append(text(SIMDDetection.statusSummary(), WHITE)));
+
+        // Adaptive Scaler per-world state
+        Map<String, AdaptiveScalerView> scalerMap = adaptiveScalerProvider.get();
+        if (!rt.adaptiveScalerEnabled()) {
+            sender.sendMessage(text("Adaptive Scaler: ", GOLD).append(text("disabled", GRAY)));
+        } else if (scalerMap.isEmpty()) {
+            sender.sendMessage(text("Adaptive Scaler: ", GOLD)
+                .append(text("enabled (awaiting initial sample window)", YELLOW)));
+        } else {
+            sender.sendMessage(text("Adaptive Scaler (per-world):", GOLD));
+            for (Map.Entry<String, AdaptiveScalerView> entry : scalerMap.entrySet()) {
+                AdaptiveScalerView view = entry.getValue();
+                sender.sendMessage(text("  - " + entry.getKey() + ": ", YELLOW)
+                    .append(text("mean=", GRAY)).append(colorMspt(view.meanMspt()))
+                    .append(text("ms p95=", GRAY)).append(colorMspt(view.p95Mspt()))
+                    .append(text("ms | track=", GRAY)).append(text(DF2.format(view.trackingMultiplier()) + "x", WHITE))
+                    .append(text(" sim=", GRAY)).append(text(view.simulationDistance(), WHITE))
+                    .append(text(" view=", GRAY)).append(text(view.viewDistance(), WHITE)));
+            }
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int executeMspt(final CommandContext<CommandSourceStack> context) {
+        CommandSender sender = context.getSource().getSender();
+        MinecraftServer server = MinecraftServer.getServer();
+        long now = System.nanoTime();
+        long nsPerTick = server.tickRateManager().nanosecondsPerTick();
+
+        sender.sendMessage(text("SoraPaper MSPT ", AQUA)
+            .append(text("(avg/min/max) from last 5s, 10s, 1m:", GRAY)));
+        sender.sendMessage(formatTickRow("Global", server.tickTimes5s, server.tickTimes10s, server.tickTimes1m, now, nsPerTick));
+
+        boolean anyWorldData = false;
+        for (ServerLevel level : server.getAllLevels()) {
+            WorldTickDataView view = worldTickDataProvider.apply(level);
+            if (view != null) {
+                anyWorldData = true;
+                String name = level.dimension().identifier().toString();
+                sender.sendMessage(formatTickRow(name, view.tickTimes5s(), view.tickTimes10s(), view.tickTimes1m(), now, nsPerTick));
+            }
+        }
+        if (!anyWorldData) {
+            sender.sendMessage(text("  (Per-world MSPT counters activate once per-world TickData tracking is enabled)", GRAY));
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static Component formatTickRow(
+        final String label,
+        final TickData t5s,
+        final TickData t10s,
+        final TickData t1m,
+        final long now,
+        final long nsPerTick
+    ) {
+        List<Component> c5 = eval(t5s, now, nsPerTick);
+        List<Component> c10 = eval(t10s, now, nsPerTick);
+        List<Component> c60 = eval(t1m, now, nsPerTick);
+
+        return text("  ◴ ", GOLD)
+            .append(text(label + ": ", YELLOW))
+            .append(c5.get(0)).append(SLASH).append(c5.get(1)).append(SLASH).append(c5.get(2))
+            .append(text(", ", GRAY))
+            .append(c10.get(0)).append(SLASH).append(c10.get(1)).append(SLASH).append(c10.get(2))
+            .append(text(", ", GRAY))
+            .append(c60.get(0)).append(SLASH).append(c60.get(1)).append(SLASH).append(c60.get(2));
+    }
+
+    private static List<Component> eval(final TickData tickData, final long now, final long nsPerTick) {
+        TickData.TickReportData report = tickData.generateTickReport(null, now, nsPerTick);
+        double avg = report == null ? 0.0 : report.timePerTickData().segmentAll().average() * 1.0E-6D;
+        double min = report == null ? 0.0 : report.timePerTickData().segmentAll().least() * 1.0E-6D;
+        double max = report == null ? 0.0 : report.timePerTickData().segmentAll().greatest() * 1.0E-6D;
+        return List.of(colorMspt(avg), colorMspt(min), colorMspt(max));
+    }
+
+    private static Component colorMspt(final double ms) {
+        NamedTextColor color = ms < 25.0 ? GREEN : (ms < 40.0 ? YELLOW : RED);
+        return text(DF.format(ms), color);
+    }
+
+    private static Component boolComp(final boolean value) {
+        return text(value ? "ON" : "OFF", value ? GREEN : GRAY);
+    }
+}

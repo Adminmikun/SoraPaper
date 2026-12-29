@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/level/material/FlowingFluid.java
++++ b/net/minecraft/world/level/material/FlowingFluid.java
+@@ -463,7 +_,7 @@
+         return result;
+     }
+ 
+-    private static boolean canHoldAnyFluid(final BlockState state) {
++    public static boolean canHoldAnyFluid(final BlockState state) { // Leaf - Cache block state tags (private -> public)
+         Block block = state.getBlock();
+         return block instanceof LiquidBlockContainer
+             || !state.blocksMotion()

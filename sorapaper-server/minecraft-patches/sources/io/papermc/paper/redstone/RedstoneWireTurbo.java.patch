@@ -1,0 +1,20 @@
+--- a/io/papermc/paper/redstone/RedstoneWireTurbo.java
++++ b/io/papermc/paper/redstone/RedstoneWireTurbo.java
+@@ -715,7 +_,7 @@
+             upd.parent = pos;
+             upd.visited = true;
+             identifyNode(worldIn, upd);
+-            nodeCache.put(pos, upd);
++            nodeCache.put(pos.immutable(), upd); // Leaf - Reduce optimiseRandomTick new BlockPos instance create - immutable
+         }
+         upd.currentState = newState;
+ 
+@@ -793,7 +_,7 @@
+         upd.currentState = newState;
+         upd.type = UpdateNode.Type.REDSTONE;
+         upd.visited = true;
+-        nodeCache.put(pos, upd);
++        nodeCache.put(pos.immutable(), upd); // Leaf - Reduce optimiseRandomTick new BlockPos instance create - immutable
+         propagateChanges(worldIn, upd, 0);
+ 
+         // Perform the walk over all directly reachable redstone wire blocks, propagating wire value

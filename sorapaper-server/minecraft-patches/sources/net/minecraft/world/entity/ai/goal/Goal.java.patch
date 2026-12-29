@@ -1,0 +1,15 @@
+--- a/net/minecraft/world/entity/ai/goal/Goal.java
++++ b/net/minecraft/world/entity/ai/goal/Goal.java
+@@ -100,10 +_,12 @@
+     // Paper end - Mob goal api
+ 
+     public enum Flag {
++        // Leaf - optimize goal selector - diff on change
+         UNKNOWN_BEHAVIOR, // Paper - add UNKNOWN_BEHAVIOR
+         MOVE,
+         LOOK,
+         JUMP,
+         TARGET;
++        // Leaf - optimize goal selector - diff on change
+     }
+ }

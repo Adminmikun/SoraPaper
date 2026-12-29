@@ -1,0 +1,184 @@
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -74,7 +_,7 @@
+     private final List<LevelChunk> spawningChunks = new ObjectArrayList<>();
+     private final Set<ChunkHolder> chunkHoldersToBroadcast = new ReferenceOpenHashSet<>();
+     @VisibleForDebug
+-    private NaturalSpawner.@Nullable SpawnState lastSpawnState;
++    private volatile NaturalSpawner.@Nullable SpawnState lastSpawnState; // Leaf - optimize mob spawning
+     // Paper start
+     public final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<net.minecraft.world.level.chunk.LevelChunk> fullChunks = new ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<>();
+     public int getFullChunksCount() {
+@@ -154,7 +_,9 @@
+     }
+     // Paper end - rewrite chunk system
+     // Paper start - chunk tick iteration optimisations
+-    private final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom shuffleRandom = new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(0L);
++    private final net.minecraft.world.level.levelgen.BitRandomSource shuffleRandom = dev.soramc.sorapaper.config.SoraStaticConfig.FASTER_RANDOM
++        ? new org.dreeam.leaf.util.math.random.FasterRandomSource(0L)
++        : new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(0L); // Leaf / SoraPaper - Faster random generator
+     private void iterateTickingChunksFaster() {
+         final ServerLevel world = this.level;
+         final int randomTickSpeed = world.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
+@@ -500,6 +_,11 @@
+         this.clearCache();
+     }
+ 
++    // Pufferfish / SoraPaper start - JMM-safe Async Mob Spawning
++    public boolean firstRunSpawnCounts = true;
++    public final java.util.concurrent.atomic.AtomicBoolean _pufferfish_spawnCountsReady = new java.util.concurrent.atomic.AtomicBoolean(false);
++    // Pufferfish / SoraPaper end
++
+     private void tickChunks() {
+         long time = this.level.getGameTime();
+         long timeDiff = time - this.lastInhabitedUpdate;
+@@ -516,7 +_,46 @@
+             this.broadcastChangedChunks(profiler);
+             profiler.pop();
+         }
+-    }
++
++        // Pufferfish / Leaf / SoraPaper start - JMM-safe Async Mob Spawning
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_MOB_SPAWNING && this.level.tickRateManager().runsNormally()) {
++            if (this.firstRunSpawnCounts) {
++                this.firstRunSpawnCounts = false;
++                this._pufferfish_spawnCountsReady.set(true);
++            }
++            if (this.level.paperConfig().entities.spawning.perPlayerMobSpawns && this._pufferfish_spawnCountsReady.getAndSet(false)) {
++                final int mapped = this.distanceManager.getNaturalSpawnChunkCount();
++                final Iterable<Entity> allEntities = this.level.getAllEntities();
++                this.level.getServer().mobSpawnExecutor.submit(() -> {
++                    try {
++                        this.lastSpawnState = NaturalSpawner.createStateAsync(mapped, allEntities, this.level);
++                    } finally {
++                        // SoraPaper JMM fix: always reset ready flag in finally so an exception can never permanently halt spawning
++                        this._pufferfish_spawnCountsReady.set(true);
++                    }
++                });
++            }
++        }
++        // Pufferfish / Leaf / SoraPaper end
++    }
++
++    // Leaf start - optimize mob spawning
++    private void updatePerPlayerMobCount() {
++        for (ServerPlayer player : this.level.players()) {
++            // Paper start - per player mob spawning backoff
++            for (int i = 0; i < ServerPlayer.MOBCATEGORY_TOTAL_ENUMS; i++) {
++                player.mobCounts[i] = 0;
++
++                int newBackoff = player.mobBackoffCounts[i] - 1;
++                if (newBackoff < 0) {
++                    newBackoff = 0;
++                }
++                player.mobBackoffCounts[i] = newBackoff;
++            }
++            // Paper end - per player mob spawning backoff
++        }
++    }
++    // Leaf end - optimize mob spawning
+ 
+     private void broadcastChangedChunks(final ProfilerFiller profiler) {
+         profiler.push("broadcast");
+@@ -535,33 +_,32 @@
+     private void tickChunks(final ProfilerFiller profiler, final long timeDiff) {
+         profiler.push("naturalSpawnCount");
+         int chunkCount = this.distanceManager.getNaturalSpawnChunkCount();
+-        // Paper start - Optional per player mob spawns
++        // Paper / Pufferfish / Leaf / SoraPaper start - Optional per player mob spawns & JMM-safe Async Mob Spawning
++        final boolean perPlayerSpawns = this.level.paperConfig().entities.spawning.perPlayerMobSpawns;
++        final boolean useAsyncSpawning = dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_MOB_SPAWNING && perPlayerSpawns;
+         NaturalSpawner.SpawnState spawnCookie;
+-        if ((this.spawnFriendlies || this.spawnEnemies) && this.level.paperConfig().entities.spawning.perPlayerMobSpawns) { // don't count mobs when animals and monsters are disabled
+-            // re-set mob counts
+-            for (ServerPlayer player : this.level.players()) {
+-                // Paper start - per player mob spawning backoff
+-                for (int j = 0; j < ServerPlayer.MOBCATEGORY_TOTAL_ENUMS; j++) {
+-                    player.mobCounts[j] = 0;
+-
+-                    int newBackoff = player.mobBackoffCounts[j] - 1; // TODO make configurable bleed // TODO use nonlinear algorithm?
+-                    if (newBackoff < 0) {
+-                        newBackoff = 0;
+-                    }
+-                    player.mobBackoffCounts[j] = newBackoff;
++        if ((this.spawnFriendlies || this.spawnEnemies) && perPlayerSpawns) {
++            if (!useAsyncSpawning) {
++                this.updatePerPlayerMobCount();
++                spawnCookie = NaturalSpawner.createState(chunkCount, this.level.getAllEntities(), this::getFullChunk, null, true);
++                this.lastSpawnState = spawnCookie;
++            } else {
++                // JMM fix: read volatile lastSpawnState ONLY when spawnCountsReady is true and non-null
++                spawnCookie = this._pufferfish_spawnCountsReady.get() ? this.lastSpawnState : null;
++                if (spawnCookie != null) {
++                    this.updatePerPlayerMobCount();
++                    spawnCookie.applyPerPlayerMobCount(this.level);
+                 }
+-                // Paper end - per player mob spawning backoff
+             }
+-            spawnCookie = NaturalSpawner.createState(chunkCount, this.level.getAllEntities(), this::getFullChunk, null, true);
+         } else {
+-            spawnCookie = NaturalSpawner.createState(chunkCount, this.level.getAllEntities(), this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false);
++            spawnCookie = NaturalSpawner.createState(chunkCount, this.level.getAllEntities(), this::getFullChunk, !perPlayerSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false);
++            this.lastSpawnState = spawnCookie;
+         }
+-        // Paper end - Optional per player mob spawns
+-        this.lastSpawnState = spawnCookie;
++        // Paper / Pufferfish / Leaf / SoraPaper end
+         boolean doMobSpawning = this.level.getGameRules().get(GameRules.SPAWN_MOBS) && !this.level.players().isEmpty(); // CraftBukkit
+         int tickSpeed = this.level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
+         List<MobCategory> spawningCategories;
+-        if (doMobSpawning && (this.spawnEnemies || this.spawnFriendlies)) { // Paper
++        if (doMobSpawning && (this.spawnEnemies || this.spawnFriendlies) && spawnCookie != null) { // Paper / SoraPaper - null-safe async spawn guard
+             // Paper start - PlayerNaturallySpawnCreaturesEvent
+             for (ServerPlayer player : this.level.players()) {
+                 int chunkRange = Math.min(level.spigotConfig.mobSpawnRange, player.getBukkitEntity().getViewDistance());
+@@ -580,19 +_,27 @@
+ 
+         try {
+             profiler.popPush("filteringSpawningChunks");
+-            this.chunkMap.collectSpawningChunks(spawningChunks);
++            this.level.natureSpawnChunkMap.tick(this.level, spawningChunks); // Leaf - optimize mob spawning
+             profiler.popPush("shuffleSpawningChunks");
+             // Paper start - chunk tick iteration optimisation
+             this.shuffleRandom.setSeed(this.level.getRandom().nextLong());
+-            if (!this.level.paperConfig().entities.spawning.perPlayerMobSpawns) Util.shuffle(spawningChunks, this.level.getRandom()); // Paper - Optional per player mob spawns; do not need this when per-player is enabled
++            if (!perPlayerSpawns) Util.shuffle(spawningChunks, this.level.getRandom()); // Paper - Optional per player mob spawns; do not need this when per-player is enabled
+             // Paper end - chunk tick iteration optimisation
+             profiler.popPush("tickSpawningChunks");
+ 
+-            for (LevelChunk chunk : spawningChunks) {
+-                this.tickSpawningChunk(chunk, timeDiff, spawningCategories, spawnCookie);
++            if (spawningChunks instanceof it.unimi.dsi.fastutil.objects.ObjectArrayList<LevelChunk> levelChunks) {
++                Object[] raw = levelChunks.elements();
++                for (int i = 0, size = levelChunks.size(); i < size; i++) {
++                    this.tickSpawningChunk((LevelChunk) raw[i], timeDiff, spawningCategories, spawnCookie);
++                }
++            } else {
++                for (LevelChunk chunk : spawningChunks) {
++                    this.tickSpawningChunk(chunk, timeDiff, spawningCategories, spawnCookie);
++                }
+             }
+         } finally {
+             spawningChunks.clear();
++            this.level.natureSpawnChunkMap.clear(); // Leaf - optimize mob spawning
+         }
+ 
+         profiler.popPush("tickTickingChunks");
+@@ -606,7 +_,7 @@
+     }
+ 
+     private void tickSpawningChunk(
+-        final LevelChunk chunk, final long timeDiff, final List<MobCategory> spawningCategories, final NaturalSpawner.SpawnState spawnCookie
++        final LevelChunk chunk, final long timeDiff, final List<MobCategory> spawningCategories, final NaturalSpawner.@Nullable SpawnState spawnCookie
+     ) {
+         ChunkPos chunkPos = chunk.getPos();
+         chunk.incrementInhabitedTime(timeDiff);
+@@ -614,7 +_,7 @@
+             this.level.tickThunder(chunk);
+         }
+ 
+-        if (!spawningCategories.isEmpty()) {
++        if (!spawningCategories.isEmpty() && spawnCookie != null) {
+             if (this.level.getWorldBorder().isWithinBounds(chunkPos)) { // Paper - rewrite chunk system
+                 NaturalSpawner.spawnForChunk(this.level, chunk, spawnCookie, spawningCategories);
+             }

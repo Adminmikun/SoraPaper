@@ -1,0 +1,152 @@
+--- a/net/minecraft/world/entity/ai/behavior/MoveToTargetSink.java
++++ b/net/minecraft/world/entity/ai/behavior/MoveToTargetSink.java
+@@ -20,6 +_,8 @@
+     private static final int MAX_COOLDOWN_BEFORE_RETRYING = 40;
+     private int remainingCooldown;
+     private @Nullable Path path;
++    private boolean finishedProcessing; // Kaiiju - petal - async path processing - track when path is processed
++    private boolean fallbackPath; // Kaiiju - petal - async path processing
+     private @Nullable BlockPos lastTargetPos;
+     private float speedModifier;
+ 
+@@ -52,9 +_,10 @@
+         Brain<?> brain = body.getBrain();
+         WalkTarget walkTarget = brain.getMemory(MemoryModuleType.WALK_TARGET).get();
+         boolean reachedTarget = this.reachedTarget(body, walkTarget);
+-        if (!reachedTarget && this.tryComputePath(body, walkTarget, level.getGameTime())) {
++        if (!dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING && !reachedTarget && this.tryComputePath(body, walkTarget, level.getGameTime())) { // Kaiiju - petal - async path processing - Async path processing means we can't know if the path is reachable here
+             this.lastTargetPos = walkTarget.getTarget().currentBlockPosition();
+             return true;
++        } else if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING && !reachedTarget) { return true; // Kaiiju - petal - async path processing
+         }
+ 
+         brain.eraseMemory(MemoryModuleType.WALK_TARGET);
+@@ -67,6 +_,12 @@
+ 
+     @Override
+     protected boolean canStillUse(final ServerLevel level, final Mob body, final long timestamp) {
++        // Kaiiju start - petal - async path processing
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING && !this.finishedProcessing) {
++            Optional<WalkTarget> walkTarget = body.getBrain().getMemory(MemoryModuleType.WALK_TARGET);
++            return walkTarget.isPresent() && !this.reachedTarget(body, walkTarget.get()) && !isWalkTargetSpectator(walkTarget.get());
++        }
++        // Kaiiju end - petal - async path processing
+         if (this.path != null && this.lastTargetPos != null) {
+             Optional<WalkTarget> walkTarget = body.getBrain().getMemory(MemoryModuleType.WALK_TARGET);
+             boolean isSpectator = walkTarget.map(MoveToTargetSink::isWalkTargetSpectator).orElse(false);
+@@ -89,16 +_,76 @@
+         body.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+         body.getBrain().eraseMemory(MemoryModuleType.PATH);
+         this.path = null;
++        // Kaiiju start - petal - async path processing
++        this.lastTargetPos = null;
++        this.finishedProcessing = false;
++        this.fallbackPath = false;
++        // Kaiiju end - petal - async path processing
+     }
+ 
+     @Override
+     protected void start(final ServerLevel level, final Mob body, final long timestamp) {
++        // Kaiiju start - petal - async path processing - start processing
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING) {
++            Brain<?> brain = body.getBrain();
++            WalkTarget walkTarget = brain.getMemory(MemoryModuleType.WALK_TARGET).get();
++
++            this.finishedProcessing = false;
++            this.fallbackPath = false;
++            this.lastTargetPos = walkTarget.getTarget().currentBlockPosition();
++            this.path = this.computePath(body, walkTarget);
++            this.syncNavigationPath(body);
++            return;
++        }
++        // Kaiiju end - petal - async path processing
+         body.getBrain().setMemory(MemoryModuleType.PATH, this.path);
+         body.getNavigation().moveTo(this.path, this.speedModifier);
+     }
+ 
+     @Override
+     protected void tick(final ServerLevel level, final Mob body, final long timestamp) {
++        // Kaiiju start - petal - async path processing
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING) {
++            Brain<?> brain = body.getBrain();
++            WalkTarget walkTarget = brain.getMemory(MemoryModuleType.WALK_TARGET).get();
++
++            if (!this.finishedProcessing) {
++                if (this.path != null && !this.path.isProcessed()) {
++                    this.syncNavigationPath(body);
++                    return;
++                }
++
++                if (!this.fallbackPath) {
++                    boolean canReach = this.path != null && this.path.canReach();
++                    if (canReach) {
++                        brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
++                    } else if (!brain.hasMemoryValue(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE)) {
++                        brain.setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, timestamp);
++                    }
++
++                    if (this.path == null) {
++                        this.fallbackPath = true;
++                        BlockPos blockPos = walkTarget.getTarget().currentBlockPosition();
++                        Vec3 vec3 = DefaultRandomPos.getPosTowards((PathfinderMob) body, 10, 7, Vec3.atBottomCenterOf(blockPos), (float) Math.PI / 2F);
++                        if (vec3 != null) {
++                            this.path = body.getNavigation().createPath(vec3.x, vec3.y, vec3.z, 0);
++                            this.syncNavigationPath(body);
++                            return;
++                        }
++                    }
++                }
++
++                this.finishedProcessing = true;
++                body.getNavigation().moveTo(this.path, this.speedModifier);
++            }
++
++            this.path = this.syncNavigationPath(body);
++            // Only restart after the current request has been applied to nav, otherwise slow requests keep getting discarded
++            if (this.path != null && !body.getNavigation().isDone() && this.lastTargetPos != null && walkTarget.getTarget().currentBlockPosition().distSqr(this.lastTargetPos) > 4.0D) {
++                this.start(level, body, timestamp);
++            }
++        } else {
++            // Kaiiju end - petal - async path processing
+         Path newPath = body.getNavigation().getPath();
+         Brain<?> brain = body.getBrain();
+         if (this.path != newPath) {
+@@ -113,7 +_,37 @@
+                 this.start(level, body, timestamp);
+             }
+         }
+-    }
++        } // Kaiiju - petal - async path processing
++    }
++
++    // Kaiiju start - petal - async path processing
++    private @Nullable Path syncNavigationPath(final Mob body) {
++        PathNavigation navigation = body.getNavigation();
++        boolean pathReady = navigation.leaf$preparePath();
++        Path installedPath = navigation.getPath();
++        Brain<?> brain = body.getBrain();
++        if (!pathReady || installedPath == null) {
++            brain.eraseMemory(MemoryModuleType.PATH);
++        } else if (brain.getMemory(MemoryModuleType.PATH).orElse(null) != installedPath) {
++            brain.setMemory(MemoryModuleType.PATH, installedPath);
++        }
++        return installedPath;
++    }
++    // Kaiiju end - petal - async path processing
++
++    // Kaiiju start - petal - async path processing
++    private @Nullable Path computePath(Mob body, WalkTarget walkTarget) {
++        BlockPos targetPos = walkTarget.getTarget().currentBlockPosition();
++        // don't pathfind outside region
++        //if (!io.papermc.paper.util.TickThread.isTickThreadFor((ServerLevel) body.level(), targetPos)) return null; // Leaf - Don't need this
++        this.speedModifier = walkTarget.getSpeedModifier();
++        Brain<?> brain = body.getBrain();
++        if (this.reachedTarget(body, walkTarget)) {
++            brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
++        }
++        return body.getNavigation().createPath(targetPos, 0);
++    }
++    // Kaiiju end - petal - async path processing
+ 
+     private boolean tryComputePath(final Mob body, final WalkTarget walkTarget, final long timestamp) {
+         BlockPos targetPos = walkTarget.getTarget().currentBlockPosition();

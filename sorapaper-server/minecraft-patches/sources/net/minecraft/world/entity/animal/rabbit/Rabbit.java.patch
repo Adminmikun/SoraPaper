@@ -1,0 +1,17 @@
+--- a/net/minecraft/world/entity/animal/rabbit/Rabbit.java
++++ b/net/minecraft/world/entity/animal/rabbit/Rabbit.java
+@@ -556,6 +_,14 @@
+ 
+         @Override
+         public void tick() {
++            // Kaiiju start - petal - async path processing - don't make movement decisions with unprocessed paths
++            if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING) {
++                net.minecraft.world.level.pathfinder.Path path = this.mob.getNavigation().getPath();
++                if (path != null && !path.isProcessed()) {
++                    return;
++                }
++            }
++            // Kaiiju end - petal - async path processing
+             if (this.mob.onGround() && !this.mob.jumping && !((Rabbit.RabbitJumpControl)this.mob.jumpControl).wantJump()) {
+                 this.mob.setSpeedModifier(0.0);
+             } else if (this.hasWanted() || this.operation == MoveControl.Operation.JUMPING) {

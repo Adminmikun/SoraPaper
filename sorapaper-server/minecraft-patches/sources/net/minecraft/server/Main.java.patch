@@ -1,0 +1,10 @@
+--- a/net/minecraft/server/Main.java
++++ b/net/minecraft/server/Main.java
+@@ -110,6 +_,7 @@
+                 JvmProfiler.INSTANCE.start(Environment.SERVER);
+             }
+ 
++            dev.soramc.sorapaper.config.SoraConfigBootstrap.initBeforeMinecraftBootstrap(); // SoraPaper - early config load before Bootstrap for static final C2 constant folding
+             io.papermc.paper.plugin.PluginInitializerManager.load(options); // Paper
+             Bootstrap.bootStrap();
+             Bootstrap.validate();

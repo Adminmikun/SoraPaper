@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/level/block/TurtleEggBlock.java
++++ b/net/minecraft/world/level/block/TurtleEggBlock.java
+@@ -131,7 +_,7 @@
+                     Turtle turtle = EntityTypes.TURTLE.create(level, EntitySpawnReason.BREEDING);
+                     if (turtle != null) {
+                         turtle.setAge(-24000);
+-                        turtle.setHomePos(pos);
++                        turtle.setHomePos(pos.immutable()); // Leaf - Reduce optimiseRandomTick new BlockPos instance create - immutable
+                         turtle.snapTo(pos.getX() + 0.3 + i * 0.2, pos.getY(), pos.getZ() + 0.3, 0.0F, 0.0F);
+                         level.addFreshEntity(turtle, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.EGG); // CraftBukkit
+                     }

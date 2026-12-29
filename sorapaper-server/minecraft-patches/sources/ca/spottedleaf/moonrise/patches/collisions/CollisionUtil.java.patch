@@ -1,0 +1,26 @@
+--- a/ca/spottedleaf/moonrise/patches/collisions/CollisionUtil.java
++++ b/ca/spottedleaf/moonrise/patches/collisions/CollisionUtil.java
+@@ -1980,6 +_,14 @@
+                     final int minYIterate = currChunkY == minChunkY ? (minBlockY & 15) + sectionAdjust : 0;
+                     final int maxYIterate = currChunkY == maxChunkY ? (maxBlockY & 15) - sectionAdjust : 15;
+ 
++                    // Leaf start - reduce PalettedContainer lookup in collisions
++                    if (minXIterate > maxXIterate || minYIterate > maxYIterate || minZIterate > maxZIterate) {
++                        continue;
++                    }
++
++                    final PalettedContainer.Data<BlockState> blocksData = blocks.leaf$getDataAcquire();
++                    // Leaf end - reduce PalettedContainer lookup in collisions
++
+                     for (int currY = minYIterate; currY <= maxYIterate; ++currY) {
+                         final int blockY = currY | (currChunkY << 4);
+                         for (int currZ = minZIterate; currZ <= maxZIterate; ++currZ) {
+@@ -1995,7 +_,7 @@
+                                     continue;
+                                 }
+ 
+-                                final BlockState blockData = blocks.get(localBlockIndex);
++                                final BlockState blockData = blocks.leaf$getFromData(blocksData, localBlockIndex); // Leaf - reduce PalettedContainer lookup in collisions
+ 
+                                 if (((CollisionBlockState)blockData).moonrise$emptyContextCollisionShape()) {
+                                     continue;

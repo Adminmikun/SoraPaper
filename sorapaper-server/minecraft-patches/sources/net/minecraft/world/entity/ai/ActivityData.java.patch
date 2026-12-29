@@ -1,0 +1,20 @@
+--- a/net/minecraft/world/entity/ai/ActivityData.java
++++ b/net/minecraft/world/entity/ai/ActivityData.java
+@@ -40,7 +_,7 @@
+     public static <E extends LivingEntity> ActivityData<E> create(
+         final Activity activity, final ImmutableList<? extends Pair<Integer, ? extends BehaviorControl<? super E>>> behaviorPriorityPairs
+     ) {
+-        return create(activity, behaviorPriorityPairs, ImmutableSet.of(), Sets.newHashSet());
++        return create(activity, behaviorPriorityPairs, ImmutableSet.of(), new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>()); // Leaf - Replace brain maps with optimized collection
+     }
+ 
+     public static <E extends LivingEntity> ActivityData<E> create(
+@@ -57,7 +_,7 @@
+         final ImmutableList<? extends Pair<Integer, ? extends BehaviorControl<? super E>>> behaviorPriorityPairs,
+         final Set<Pair<MemoryModuleType<?>, MemoryStatus>> conditions
+     ) {
+-        return create(activity, behaviorPriorityPairs, conditions, Sets.newHashSet());
++        return create(activity, behaviorPriorityPairs, conditions, new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>()); // Leaf - Replace brain maps with optimized collection
+     }
+ 
+     public static <E extends LivingEntity> ActivityData<E> create(

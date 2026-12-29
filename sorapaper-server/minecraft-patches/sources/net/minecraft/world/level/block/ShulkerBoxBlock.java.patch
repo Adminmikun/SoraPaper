@@ -1,0 +1,20 @@
+--- a/net/minecraft/world/level/block/ShulkerBoxBlock.java
++++ b/net/minecraft/world/level/block/ShulkerBoxBlock.java
+@@ -166,9 +_,17 @@
+ 
+     @Override
+     protected VoxelShape getShape(final BlockState state, final BlockGetter level, final BlockPos pos, final CollisionContext context) {
++        //if (Thread.currentThread().getName().contains("petal-async-pathfinding-thread")) return Shapes.block(); // Kaiiju - petal - async path processing - we cannot get block entities // Leaf - Don't need this
+         return level.getBlockEntity(pos) instanceof ShulkerBoxBlockEntity shulkerBoxBlockEntity
+             ? Shapes.create(shulkerBoxBlockEntity.getBoundingBox(state))
+             : Shapes.block();
++        // Kaiiju start - petal - async path processing - workaround // Leaf - Don't need this
++        /*
++        } catch (NullPointerException e) {
++            return Shapes.block();
++        }
++        */
++        // Kaiiju end - petal - async path processing - workaround
+     }
+ 
+     @Override

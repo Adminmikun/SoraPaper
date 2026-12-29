@@ -1,0 +1,70 @@
+--- a/net/minecraft/world/level/pathfinder/Path.java
++++ b/net/minecraft/world/level/pathfinder/Path.java
+@@ -11,14 +_,15 @@
+ import net.minecraft.world.phys.Vec3;
+ import org.jspecify.annotations.Nullable;
+ 
+-public final class Path {
++public class Path { // Kaiiju - petal - async path processing - public -> public-f
+     public static final StreamCodec<FriendlyByteBuf, Path> STREAM_CODEC = StreamCodec.of((output, value) -> value.writeToStream(output), Path::createFromStream);
+-    public final List<Node> nodes;
+-    private Path.@Nullable DebugData debugData;
++    public List<Node> nodes; // Kaiiju - petal - async path processing - public -> public-f
++    protected Path.@Nullable DebugData debugData; // Kaiiju - petal - async path processing - private -> protected
+     private int nextNodeIndex;
+-    private final BlockPos target;
++    public BlockPos target; // Kaiiju - petal - async path processing - public -> public-f
+     private final float distToTarget;
+     private final boolean reached;
++    public int leaf$reachRange = -1; // Kaiiju - petal - async path processing - Keep navigation metadata with path request
+ 
+     public Path(final List<Node> nodes, final BlockPos target, final boolean reached) {
+         this.nodes = nodes;
+@@ -27,6 +_,17 @@
+         this.reached = reached;
+     }
+ 
++    // Kaiiju start - petal - async path processing
++    /**
++     * checks if the path is completely processed in the case of it being computed async
++     *
++     * @return true if the path is processed
++     */
++    public boolean isProcessed() {
++        return true;
++    }
++    // Kaiiju end - petal - async path processing
++
+     public void advance() {
+         this.nextNodeIndex++;
+     }
+@@ -98,7 +_,7 @@
+     }
+ 
+     public boolean sameAs(final @Nullable Path path) {
+-        return path != null && this.nodes.equals(path.nodes);
++        return path == this || (path != null && this.isProcessed() && path.isProcessed() && this.nodes.equals(path.nodes)); // Kaiiju - petal - async path processing
+     }
+ 
+     @Override
+@@ -131,7 +_,7 @@
+ 
+     public void writeToStream(final FriendlyByteBuf buffer) {
+         if (this.debugData != null && !this.debugData.targetNodes.isEmpty()) {
+-            buffer.writeBoolean(this.reached);
++            buffer.writeBoolean(this.canReach()); // Kaiiju - petal - async path processing
+             buffer.writeInt(this.nextNodeIndex);
+             buffer.writeBlockPos(this.target);
+             buffer.writeCollection(this.nodes, (out, node) -> node.writeToStream(out));
+@@ -185,9 +_,10 @@
+     }
+ 
+     public Path copy() {
+-        Path result = new Path(this.nodes, this.target, this.reached);
++        Path result = new Path(this.nodes, this.target, this.canReach()); // Kaiiju - petal - async path processing
+         result.debugData = this.debugData;
+         result.nextNodeIndex = this.nextNodeIndex;
++        result.leaf$reachRange = this.leaf$reachRange; // Kaiiju - petal - async path processing
+         return result;
+     }
+ 

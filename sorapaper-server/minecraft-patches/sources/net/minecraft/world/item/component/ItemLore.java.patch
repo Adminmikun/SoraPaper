@@ -1,0 +1,29 @@
+--- a/net/minecraft/world/item/component/ItemLore.java
++++ b/net/minecraft/world/item/component/ItemLore.java
+@@ -27,7 +_,7 @@
+         .map(ItemLore::new, ItemLore::lines);
+ 
+     public ItemLore(final List<Component> lines) {
+-        this(lines, Lists.transform(lines, component -> ComponentUtils.mergeStyles(component, LORE_STYLE)));
++        this(lines, dev.soramc.sorapaper.perf.ItemLoreFastEquals.wrapDefaultStyled(lines, component -> ComponentUtils.mergeStyles(component, LORE_STYLE))); // SoraPaper - record-safe ItemLore fast equals
+     }
+ 
+     public ItemLore {
+@@ -46,4 +_,17 @@
+     ) {
+         this.styledLines.forEach(consumer);
+     }
++
++    // SoraPaper start - record-safe ItemLore fast equals (preserves public record ABI)
++    @Override
++    public boolean equals(final Object obj) {
++        if (this == obj) {
++            return true;
++        }
++        if (!(obj instanceof ItemLore other)) {
++            return false;
++        }
++        return dev.soramc.sorapaper.perf.ItemLoreFastEquals.equalsLore(this, other, this.lines, this.styledLines, other.lines, other.styledLines);
++    }
++    // SoraPaper end - record-safe ItemLore fast equals
+ }

@@ -1,0 +1,134 @@
+--- a/net/minecraft/core/component/PatchedDataComponentMap.java
++++ b/net/minecraft/core/component/PatchedDataComponentMap.java
+@@ -14,10 +_,12 @@
+ import java.util.stream.Collectors;
+ import org.jspecify.annotations.Nullable;
+ 
+-public final class PatchedDataComponentMap implements DataComponentMap {
++public final class PatchedDataComponentMap implements DataComponentMap, net.caffeinemc.mods.lithium.common.util.change_tracking.ChangePublisher<PatchedDataComponentMap> { // Leaf - Lithium - equipment tracking
+     private final DataComponentMap prototype;
+     private Reference2ObjectMap<DataComponentType<?>, Optional<?>> patch;
+     private boolean copyOnWrite;
++    private int maxStackSize; // Leaves - cache item max stack size
++    private net.caffeinemc.mods.lithium.common.util.change_tracking.ChangeSubscriber<PatchedDataComponentMap> subscriber; // Leaf - Lithium - equipment tracking
+ 
+     public PatchedDataComponentMap(final DataComponentMap prototype) {
+         this(prototype, Reference2ObjectMaps.emptyMap(), true);
+@@ -29,6 +_,13 @@
+         this.prototype = prototype;
+         this.patch = patch;
+         this.copyOnWrite = copyOnWrite;
++        // Leaves start - cache item max stack size
++        if (!prototype.isEmpty() || !patch.isEmpty()) {
++            detectMaxStackSizeChange(null);
++        } else {
++            this.maxStackSize = 1;
++        }
++        // Leaves end - cache item max stack size
+     }
+ 
+     public static PatchedDataComponentMap fromPatch(final DataComponentMap prototype, final DataComponentPatch patch) {
+@@ -76,6 +_,7 @@
+             lastValue = (Optional<T>)this.patch.put(type, Optional.ofNullable(value));
+         }
+ 
++        this.detectMaxStackSizeChange(type); // Leaves - cache item max stack size
+         return lastValue != null ? lastValue.orElse(defaultValue) : defaultValue;
+     }
+ 
+@@ -93,6 +_,7 @@
+             lastValue = (Optional<? extends T>)this.patch.remove(type);
+         }
+ 
++        this.detectMaxStackSizeChange(type); // Leaves - cache item max stack size
+         return (T)(lastValue != null ? lastValue.orElse(null) : defaultValue);
+     }
+ 
+@@ -117,17 +_,20 @@
+         } else {
+             this.patch.remove(type);
+         }
++        this.detectMaxStackSizeChange(type); // Leaves - cache item max stack size
+     }
+ 
+     public void restorePatch(final DataComponentPatch patch) {
+         this.ensureMapOwnership();
+         this.patch.clear();
+         this.patch.putAll(patch.map);
++        this.detectMaxStackSizeChange(null); // Leaves - cache item max stack size
+     }
+ 
+     public void clearPatch() {
+         this.ensureMapOwnership();
+         this.patch.clear();
++        this.detectMaxStackSizeChange(null); // Leaves - cache item max stack size
+     }
+ 
+     public void setAll(final DataComponentMap components) {
+@@ -137,6 +_,11 @@
+     }
+ 
+     private void ensureMapOwnership() {
++        // Leaf start - Lithium - equipment tracking
++        if (this.subscriber != null) {
++            this.subscriber.lithium$notify(this, 0);
++        }
++        // Leaf end - Lithium - equipment tracking
+         if (this.copyOnWrite) {
+             this.patch = new Reference2ObjectArrayMap<>(this.patch);
+             this.copyOnWrite = false;
+@@ -219,9 +_,36 @@
+         return this.patch.isEmpty() ? this.prototype : this.copy();
+     }
+ 
++    // Leaf start - Lithium - equipment tracking
++    @Override
++    public void lithium$subscribe(final net.caffeinemc.mods.lithium.common.util.change_tracking.ChangeSubscriber<PatchedDataComponentMap> subscriber, final int subscriberData) {
++        if (subscriberData != 0) {
++            throw new UnsupportedOperationException("ComponentMapImpl does not support subscriber data");
++        }
++        this.subscriber = net.caffeinemc.mods.lithium.common.util.change_tracking.ChangeSubscriber.combine(this.subscriber, 0, subscriber, 0);
++    }
++
++    @Override
++    public int lithium$unsubscribe(final net.caffeinemc.mods.lithium.common.util.change_tracking.ChangeSubscriber<PatchedDataComponentMap> subscriber) {
++        this.subscriber = net.caffeinemc.mods.lithium.common.util.change_tracking.ChangeSubscriber.without(this.subscriber, subscriber);
++        return 0;
++    }
++    // Leaf end - Lithium - equipment tracking
++
+     @Override
+     public boolean equals(final Object obj) {
+-        return this == obj || obj instanceof PatchedDataComponentMap otherMap && this.prototype.equals(otherMap.prototype) && this.patch.equals(otherMap.patch);
++        // Leaf start - Optimize PatchedDataComponentMap equals
++        if (this == obj) return true;
++        if (!(obj instanceof PatchedDataComponentMap otherMap)) return false;
++        if (this.patch.size() != otherMap.patch.size()) {
++            return false;
++        }
++        if (!this.prototype.equals(otherMap.prototype)) {
++            return false;
++        }
++        if (this.patch == otherMap.patch) return true;
++        return this.patch.equals(otherMap.patch);
++        // Leaf end - Optimize PatchedDataComponentMap equals
+     }
+ 
+     @Override
+@@ -233,4 +_,16 @@
+     public String toString() {
+         return "{" + this.stream().map(TypedDataComponent::toString).collect(Collectors.joining(", ")) + "}";
+     }
++
++    // Leaves start - cache item max stack size
++    public int getMaxStackSize() {
++        return this.maxStackSize;
++    }
++
++    private void detectMaxStackSizeChange(final @Nullable DataComponentType<?> changedType) {
++        if (changedType == null || changedType == DataComponents.MAX_STACK_SIZE) {
++            this.maxStackSize = this.getOrDefault(DataComponents.MAX_STACK_SIZE, 1);
++        }
++    }
++    // Leaves end - cache item max stack size
+ }

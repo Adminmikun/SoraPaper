@@ -1,0 +1,12 @@
+--- a/net/minecraft/server/dedicated/DedicatedServer.java
++++ b/net/minecraft/server/dedicated/DedicatedServer.java
+@@ -251,6 +_,9 @@
+         this.server.spark.registerCommandBeforePlugins(this.server); // Paper - spark
+         com.destroystokyo.paper.Metrics.PaperMetrics.startMetrics(); // Paper - start metrics
+         com.destroystokyo.paper.VersionHistoryManager.INSTANCE.getClass(); // Paper - load version history now
++        dev.soramc.sorapaper.simd.SIMDDetection.initialize(); // SoraPaper - opt-in SIMD probe with safe scalar fallback
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_MOB_SPAWNING) this.mobSpawnExecutor.start(); // Pufferfish / SoraPaper - Async Mob Spawning
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING) org.dreeam.leaf.async.path.AsyncPathProcessor.init(); // Petal / Leaf / SoraPaper - Async Pathfinding
+ 
+         // this.worldData.setGameType(properties.gameMode.get()); // CraftBukkit - moved to world loading
+         LOGGER.info("Default game type: {}", properties.gameMode.get());

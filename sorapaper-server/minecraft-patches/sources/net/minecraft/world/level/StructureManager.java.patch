@@ -1,0 +1,38 @@
+--- a/net/minecraft/world/level/StructureManager.java
++++ b/net/minecraft/world/level/StructureManager.java
+@@ -76,7 +_,7 @@
+ 
+     public void fillStartsForStructure(final Structure structure, final LongSet referencesForStructure, final Consumer<StructureStart> consumer) {
+         for (long key : referencesForStructure) {
+-            SectionPos sectionPos = SectionPos.of(ChunkPos.unpack(key), this.level.getMinSectionY());
++            SectionPos sectionPos = SectionPos.of(ChunkPos.getX(key), this.level.getMinSectionY(), ChunkPos.getZ(key)); // Leaf - optimise ChunkGenerator#getMobsAt
+             StructureStart start = this.getStartForStructure(
+                 sectionPos, structure, this.level.getChunk(sectionPos.x(), sectionPos.z(), ChunkStatus.STRUCTURE_STARTS)
+             );
+@@ -87,7 +_,7 @@
+     }
+ 
+     public @Nullable StructureStart getStartForStructure(final SectionPos pos, final Structure structure, final StructureAccess chunk) {
+-        return chunk.getStartForStructure(structure);
++        return chunk.getStartForStructure(structure); // Leaf - optimise ChunkGenerator#getMobsAt - diff on change // Leaf - optimize mob spawning - diff
+     }
+ 
+     public void setStartForStructure(final SectionPos pos, final Structure structure, final StructureStart start, final StructureAccess chunk) {
+@@ -175,9 +_,14 @@
+     }
+ 
+     public Map<Structure, LongSet> getAllStructuresAt(final BlockPos pos) {
+-        SectionPos sectionPos = SectionPos.of(pos);
+-        return this.level.getChunk(sectionPos.x(), sectionPos.z(), ChunkStatus.STRUCTURE_REFERENCES).getAllReferences();
+-    }
++        return this.level.getChunk(pos.getX() >> 4, pos.getZ() >> 4, ChunkStatus.STRUCTURE_REFERENCES).getAllReferences(); // Leaf - optimise ChunkGenerator#getMobsAt
++    }
++
++    // Leaf start - optimize mob spawning
++    public Map<Structure, LongSet> getAllStructuresAtChunk(final net.minecraft.world.level.chunk.ChunkAccess chunk) {
++        return chunk.getAllReferences(); // Leaf - optimise ChunkGenerator#getMobsAt
++    }
++    // Leaf end - optimize mob spawning
+ 
+     public StructureCheckResult checkStructurePresence(
+         final ChunkPos pos, final Structure structure, final StructurePlacement placement, final boolean createReference

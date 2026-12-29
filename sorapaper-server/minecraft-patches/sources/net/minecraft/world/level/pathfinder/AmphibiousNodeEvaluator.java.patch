@@ -1,0 +1,59 @@
+--- a/net/minecraft/world/level/pathfinder/AmphibiousNodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/AmphibiousNodeEvaluator.java
+@@ -9,8 +_,12 @@
+ 
+ public class AmphibiousNodeEvaluator extends WalkNodeEvaluator {
+     private final boolean prefersShallowSwimming;
++    // Kaiiju start - petal - async path processing - Keep temporary pathfinding costs in the evaluator
++    /*
+     private float oldWalkableCost;
+     private float oldWaterBorderCost;
++    */ // We now compute the costs directly, no need to keep the backup value
++    // Kaiiju end - petal - async path processing - Keep temporary pathfinding costs in the evaluator
+ 
+     public AmphibiousNodeEvaluator(final boolean prefersShallowSwimming) {
+         this.prefersShallowSwimming = prefersShallowSwimming;
+@@ -20,18 +_,30 @@
+     public void prepare(final PathNavigationRegion level, final Mob entity) {
+         super.prepare(level, entity);
+         entity.setPathfindingMalus(PathType.WATER, 0.0F);
++        // Kaiiju start - petal - async path processing
++        /*
+         this.oldWalkableCost = entity.getPathfindingMalus(PathType.WALKABLE);
+         entity.setPathfindingMalus(PathType.WALKABLE, 6.0F);
+         this.oldWaterBorderCost = entity.getPathfindingMalus(PathType.WATER_BORDER);
+         entity.setPathfindingMalus(PathType.WATER_BORDER, 4.0F);
++        */
++        // Kaiiju end - petal - async path processing
+     }
+ 
++    // Kaiiju start - petal - async path processing - Keep temporary pathfinding costs in the evaluator
+     @Override
+-    public void done() {
+-        this.mob.setPathfindingMalus(PathType.WALKABLE, this.oldWalkableCost);
+-        this.mob.setPathfindingMalus(PathType.WATER_BORDER, this.oldWaterBorderCost);
+-        super.done();
++    protected float getPathfindingMalus(final Mob mob, final PathType pathType) {
++        if (mob == this.mob) {
++            if (pathType == PathType.WALKABLE) {
++                return mob.leaf$getPathfindingMalusWithOverride(pathType, 6.0F);
++            }
++            if (pathType == PathType.WATER_BORDER) {
++                return mob.leaf$getPathfindingMalusWithOverride(pathType, 4.0F);
++            }
++        }
++        return super.getPathfindingMalus(mob, pathType);
+     }
++    // Kaiiju end - petal - async path processing - Keep temporary pathfinding costs in the evaluator
+ 
+     @Override
+     public Node getStart() {
+@@ -55,7 +_,7 @@
+         PathType blockPathTypeAbove = this.getCachedPathType(pos.x, pos.y + 1, pos.z);
+         PathType blockPathTypeCurrent = this.getCachedPathType(pos.x, pos.y, pos.z);
+         int jumpSize;
+-        if (this.mob.getPathfindingMalus(blockPathTypeAbove) >= 0.0F && blockPathTypeCurrent != PathType.STICKY_HONEY) {
++        if (this.getPathfindingMalus(this.mob, blockPathTypeAbove) >= 0.0F && blockPathTypeCurrent != PathType.STICKY_HONEY) { // Kaiiju - petal - async path processing
+             jumpSize = Mth.floor(Math.max(1.0F, this.mob.maxUpStep()));
+         } else {
+             jumpSize = 0;

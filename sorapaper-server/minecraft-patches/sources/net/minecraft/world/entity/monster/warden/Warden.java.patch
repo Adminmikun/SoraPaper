@@ -1,0 +1,19 @@
+--- a/net/minecraft/world/entity/monster/warden/Warden.java
++++ b/net/minecraft/world/entity/monster/warden/Warden.java
+@@ -559,6 +_,16 @@
+             @Override
+             protected PathFinder createPathFinder(final int maxVisitedNodes) {
+                 this.nodeEvaluator = new WalkNodeEvaluator();
++                // Kaiiju start - petal - async path processing
++                if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING) {
++                    return new PathFinder(this.nodeEvaluator, maxVisitedNodes, GroundPathNavigation.NODE_EVALUATOR_GENERATOR) {
++                        @Override
++                        protected float distance(final Node from, final Node to) {
++                            return from.distanceToXZ(to);
++                        }
++                    };
++                }
++                // Kaiiju end - petal - async path processing
+                 return new PathFinder(this.nodeEvaluator, maxVisitedNodes) {
+                     @Override
+                     protected float distance(final Node from, final Node to) {

@@ -1,0 +1,24 @@
+--- a/net/minecraft/world/level/block/Blocks.java
++++ b/net/minecraft/world/level/block/Blocks.java
+@@ -6015,4 +_,21 @@
+         statesToInit.parallelStream().forEach(BlockBehaviour.BlockStateBase::initCache);
+         // Paper end - Perf: Optimize block state cache initialization
+     }
++
++    // Leaf start - Cache block state tags
++    public static void initTagFlag() {
++        for (Block block : BuiltInRegistries.BLOCK) {
++            for (BlockState blockState : block.getStateDefinition().getPossibleStates()) {
++                blockState.initTagFlag();
++            }
++        }
++    }
++    public static void initPathType() {
++        for (Block block : BuiltInRegistries.BLOCK) {
++            for (BlockState blockState : block.getStateDefinition().getPossibleStates()) {
++                blockState.initPathType();
++            }
++        }
++    }
++    // Leaf end - Cache block state tags
+ }

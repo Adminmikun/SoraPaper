@@ -1,0 +1,39 @@
+--- a/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java
++++ b/net/minecraft/world/level/gameevent/vibrations/VibrationSystem.java
+@@ -190,7 +_,7 @@
+         }
+     }
+ 
+-    class Listener implements GameEventListener {
++    class Listener implements GameEventListener, net.caffeinemc.mods.lithium.common.block.entity.sleeping_sculk.GameEventListenerWithCallback { // Leaves - Lithium Sleeping Block Entity
+         private final VibrationSystem system;
+ 
+         public Listener(final VibrationSystem system) {
+@@ -241,6 +_,11 @@
+             }
+ 
+             this.scheduleVibration(level, data, event, context, sourcePosition, destination);
++            // Leaves start - Lithium Sleeping Block Entity
++            if (this.listener != null) {
++                this.listener.run();
++            }
++            // Leaves end - Lithium Sleeping Block Entity
+             return true;
+         }
+ 
+@@ -281,6 +_,15 @@
+ 
+             return true;
+         }
++
++        // Leaves start - Lithium Sleeping Block Entity
++        private Runnable listener;
++
++        @Override
++        public void lithium$setGameEventCallback(final Runnable listener) {
++            this.listener = listener;
++        }
++        // Leaves end - Lithium Sleeping Block Entity
+     }
+ 
+     interface Ticker {

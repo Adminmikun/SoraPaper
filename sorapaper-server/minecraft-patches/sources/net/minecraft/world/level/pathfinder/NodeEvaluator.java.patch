@@ -1,0 +1,24 @@
+--- a/net/minecraft/world/level/pathfinder/NodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/NodeEvaluator.java
+@@ -37,6 +_,21 @@
+         this.mob = null;
+     }
+ 
++    // Kaiiju start - petal - async path processing
++    public void invalidateCache() {
++        if (this.currentContext != null) {
++            this.currentContext.cache = null;
++        }
++    }
++    public void clearNodes() {
++        this.nodes.clear();
++    }
++
++    // Called on the main thread after prepare() for evaluators that will be computed asynchronously
++    public void leaf$prepareAsync() {
++    }
++    // Kaiiju end - petal - async path processing
++
+     protected Node getNode(final BlockPos pos) {
+         return this.getNode(pos.getX(), pos.getY(), pos.getZ());
+     }

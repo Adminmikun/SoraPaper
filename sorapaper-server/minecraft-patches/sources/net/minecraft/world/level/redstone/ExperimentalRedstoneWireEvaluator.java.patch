@@ -1,0 +1,11 @@
+--- a/net/minecraft/world/level/redstone/ExperimentalRedstoneWireEvaluator.java
++++ b/net/minecraft/world/level/redstone/ExperimentalRedstoneWireEvaluator.java
+@@ -115,7 +_,7 @@
+         BlockState initialState = level.getBlockState(initialPosition);
+         if (initialState.is(this.wireBlock)) {
+             this.setPower(initialPosition, initialState.getValue(RedStoneWireBlock.POWER), initialOrientation);
+-            this.wiresToTurnOff.add(initialPosition);
++            this.wiresToTurnOff.add(initialPosition.immutable()); // Leaf - Reduce optimiseRandomTick new BlockPos instance create - immutable
+         } else {
+             this.propagateChangeToNeighbors(level, initialPosition, 0, initialOrientation, true);
+         }

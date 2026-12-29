@@ -1,0 +1,16 @@
+--- a/src/main/java/org/bukkit/craftbukkit/generator/CustomChunkGenerator.java
++++ b/src/main/java/org/bukkit/craftbukkit/generator/CustomChunkGenerator.java
+@@ -296,6 +_,13 @@
+         return this.delegate.getMobsAt(biome, structureManager, mobCategory, pos);
+     }
+ 
++    // Leaf start - optimize mob spawning
++    @Override
++    public WeightedList<MobSpawnSettings.SpawnerData> getMobsAtChunk(Holder<net.minecraft.world.level.biome.Biome> biome, StructureManager accessor, MobCategory group, BlockPos pos, ChunkAccess chunk) {
++        return this.delegate.getMobsAtChunk(biome, accessor, group, pos, chunk);
++    }
++    // Leaf end - optimize mob spawning
++
+     @Override
+     public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager) {
+         WorldgenRandom random = getSeededRandom();

@@ -1,0 +1,52 @@
+--- a/io/papermc/paper/entity/activation/ActivationRange.java
++++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -142,6 +_,15 @@
+         maxRange = Math.max(maxRange, villagerActivationRange);
+         maxRange = Math.min((world.spigotConfig.simulationDistance << 4) - 8, maxRange);
+ 
++        // Pufferfish / SoraPaper start - Hardened DAB 26.2 (zero-overhead when DAB_ENABLED=false)
++        final it.unimi.dsi.fastutil.ints.IntOpenHashSet dabResetIds = dev.soramc.sorapaper.config.SoraStaticConfig.DAB_ENABLED
++            ? new it.unimi.dsi.fastutil.ints.IntOpenHashSet()
++            : null;
++        final dev.soramc.sorapaper.config.SoraWorldConfig.WorldSnapshot dabCfg = dev.soramc.sorapaper.config.SoraStaticConfig.DAB_ENABLED
++            ? dev.soramc.sorapaper.config.SoraWorldConfig.forWorld(world.getWorld().getName()).get()
++            : null;
++        // Pufferfish / SoraPaper end
++
+         for (final Player player : world.players()) {
+             player.activatedTick = MinecraftServer.currentTick;
+             if (world.spigotConfig.ignoreSpectatorActivation && player.isSpectator()) {
+@@ -166,6 +_,33 @@
+                 }
+ 
+                 ActivationRange.activateEntity(entity);
++
++                // Pufferfish / SoraPaper start - Hardened DAB 26.2 priority update
++                if (dev.soramc.sorapaper.config.SoraStaticConfig.DAB_ENABLED) {
++                    final org.bukkit.craftbukkit.entity.CraftEntity bukkitRaw = entity.getBukkitEntityRaw();
++                    final boolean hasForeignPdc = bukkitRaw != null && !bukkitRaw.getPersistentDataContainer().isEmpty();
++                    final boolean canBreatheWater = entity.getType().builtInRegistryHolder().is(net.minecraft.tags.EntityTypeTags.CAN_BREATHE_UNDER_WATER);
++                    if (dev.soramc.sorapaper.ai.DabExemptionHelper.isEntityExempt(
++                            entity.getType().sorapaper$getKeyString(),
++                            entity.hasCustomName(),
++                            hasForeignPdc,
++                            !entity.entityTags().isEmpty(),
++                            entity.isInWater(),
++                            canBreatheWater,
++                            entity.sorapaper$dabApiExempt,
++                            dabCfg)) {
++                        entity.activatedPriority = dev.soramc.sorapaper.ai.DabExemptionHelper.DEFAULT_ACTIVATED_PRIORITY;
++                    } else {
++                        final boolean alreadyReset = !dabResetIds.add(entity.getId());
++                        entity.activatedPriority = dev.soramc.sorapaper.ai.DabExemptionHelper.computeActivatedPriority(
++                            player.distanceToSqr(entity),
++                            entity.activatedPriority,
++                            alreadyReset,
++                            dabCfg
++                        );
++                    }
++                }
++                // Pufferfish / SoraPaper end
+             }
+         }
+     }
