@@ -18,7 +18,6 @@ import org.bukkit.command.CommandSender;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-import java.text.DecimalFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -40,9 +39,10 @@ import static net.kyori.adventure.text.format.NamedTextColor.YELLOW;
 public final class SoraPaperCommand {
     public static final String DESCRIPTION = "Inspect and reload SoraPaper runtime performance settings";
     public static final String PERMISSION_BASE = "sorapaper.command.admin";
+    private static final String PERMISSION_STATUS = "sorapaper.command.status";
+    private static final String PERMISSION_RELOAD = "sorapaper.command.reload";
+    private static final String PERMISSION_MSPT = "sorapaper.command.mspt";
 
-    private static final DecimalFormat DF = new DecimalFormat("########0.0");
-    private static final DecimalFormat DF2 = new DecimalFormat("0.00");
     private static final Component SLASH = text("/", GRAY);
 
     /**
@@ -81,37 +81,66 @@ public final class SoraPaperCommand {
         worldTickDataProvider = provider != null ? provider : level -> null;
     }
 
+    private static boolean hasAnySubPermission(final CommandSender sender) {
+        return sender.hasPermission(PERMISSION_BASE)
+            || sender.hasPermission(PERMISSION_STATUS)
+            || sender.hasPermission(PERMISSION_RELOAD)
+            || sender.hasPermission(PERMISSION_MSPT);
+    }
+
     public static LiteralCommandNode<CommandSourceStack> create() {
         final SoraPaperCommand cmd = new SoraPaperCommand();
         return Commands.literal("sorapaper")
-            .requires(src -> src.getSender().hasPermission(PERMISSION_BASE))
-            .executes(cmd::executeStatus)
+            .requires(src -> hasAnySubPermission(src.getSender()))
+            .executes(ctx -> {
+                CommandSender sender = ctx.getSource().getSender();
+                if (!sender.hasPermission(PERMISSION_BASE) && !sender.hasPermission(PERMISSION_STATUS)) {
+                    sender.sendMessage(text("[SoraPaper] ", AQUA).append(text("Missing permission: " + PERMISSION_STATUS, RED)));
+                    return 0;
+                }
+                return cmd.executeStatus(ctx);
+            })
             .then(Commands.literal("status")
-                .requires(src -> src.getSender().hasPermission(PERMISSION_BASE) || src.getSender().hasPermission("sorapaper.command.status"))
+                .requires(src -> src.getSender().hasPermission(PERMISSION_BASE) || src.getSender().hasPermission(PERMISSION_STATUS))
                 .executes(cmd::executeStatus))
             .then(Commands.literal("reload")
-                .requires(src -> src.getSender().hasPermission(PERMISSION_BASE) || src.getSender().hasPermission("sorapaper.command.reload"))
+                .requires(src -> src.getSender().hasPermission(PERMISSION_BASE) || src.getSender().hasPermission(PERMISSION_RELOAD))
                 .executes(cmd::executeReload))
             .then(Commands.literal("mspt")
-                .requires(src -> src.getSender().hasPermission(PERMISSION_BASE) || src.getSender().hasPermission("sorapaper.command.mspt"))
+                .requires(src -> src.getSender().hasPermission(PERMISSION_BASE) || src.getSender().hasPermission(PERMISSION_MSPT))
                 .executes(cmd::executeMspt))
             .build();
     }
 
     private int executeReload(final CommandContext<CommandSourceStack> context) {
         CommandSender sender = context.getSource().getSender();
-        SoraConfigBootstrap.reload();
+        boolean reloaded = SoraConfigBootstrap.reload();
+        if (!reloaded) {
+            sender.sendMessage(text("[SoraPaper] ", AQUA)
+                .append(text("Reload FAILED (invalid YAML or I/O error in ", RED))
+                .append(text(SoraConfigBootstrap.getConfigPath().toString(), WHITE))
+                .append(text("). Previous live configuration was preserved; check server log.", RED)));
+            return 0;
+        }
         SoraRuntimeConfig.Snapshot rt = SoraRuntimeConfig.get();
 
         sender.sendMessage(text("[SoraPaper] ", AQUA)
             .append(text("Reloaded runtime configuration from ", GREEN))
             .append(text(SoraConfigBootstrap.getConfigPath().toString(), WHITE)));
         sender.sendMessage(text("  Mode: ", GRAY)
-            .append(text(rt.deploymentMode().name().toLowerCase(), YELLOW))
+            .append(text(rt.deploymentMode().name().toLowerCase(java.util.Locale.ROOT), YELLOW))
             .append(text(" | DAB max-freq: ", GRAY)).append(text(rt.dabMaxTickFreq(), WHITE))
             .append(text(" | Adaptive Scaler: ", GRAY)).append(boolComp(rt.adaptiveScalerEnabled())));
         sender.sendMessage(text("  Note: static-final hot-path flags and thread-pool sizes require a full restart.", GRAY));
         return Command.SINGLE_SUCCESS;
+    }
+
+    private static boolean isIoUringAvailableSafe() {
+        try {
+            return io.netty.channel.uring.IoUring.isAvailable();
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private int executeStatus(final CommandContext<CommandSourceStack> context) {
@@ -127,7 +156,7 @@ public final class SoraPaperCommand {
             ? text("WARNING: compression=" + compThreshold + " (set -1 behind proxy!)", RED)
             : text("compression=" + compThreshold, GREEN);
         sender.sendMessage(text("Deployment: ", GOLD)
-            .append(text(rt.deploymentMode().name().toLowerCase(), YELLOW))
+            .append(text(rt.deploymentMode().name().toLowerCase(java.util.Locale.ROOT), YELLOW))
             .append(text(" | ", GRAY))
             .append(compStatus)
             .append(text(" | Bedrock prefix: ", GRAY))
@@ -151,7 +180,11 @@ public final class SoraPaperCommand {
             .append(text(" AsyncSpawn=", GRAY)).append(boolComp(SoraStaticConfig.ASYNC_MOB_SPAWNING))
             .append(text(" AsyncPath=", GRAY)).append(boolComp(SoraStaticConfig.ASYNC_PATHFINDING)));
 
-        boolean ioUringEffective = SoraRuntimeConfig.shouldEnableIoUring(SoraStaticConfig.NETWORK_IO_URING, true, compThreshold);
+        // Pure non-logging io_uring effectiveness check (matches EventLoopGroupHolder/NetworkTransportGuard)
+        boolean ioUringEffective = SoraStaticConfig.NETWORK_IO_URING
+            && server.useNativeTransport()
+            && compThreshold == -1
+            && isIoUringAvailableSafe();
         sender.sendMessage(text("Layer 3/4/FPS Flags: ", GOLD)
             .append(text("PriorityFlush=", GRAY)).append(boolComp(SoraStaticConfig.NETWORK_PRIORITY_FLUSH))
             .append(text(" LazyExec=", GRAY)).append(boolComp(SoraStaticConfig.NETWORK_LAZY_EXECUTE_NON_FLUSH))
@@ -176,7 +209,7 @@ public final class SoraPaperCommand {
                 sender.sendMessage(text("  - " + entry.getKey() + ": ", YELLOW)
                     .append(text("mean=", GRAY)).append(colorMspt(view.meanMspt()))
                     .append(text("ms p95=", GRAY)).append(colorMspt(view.p95Mspt()))
-                    .append(text("ms | track=", GRAY)).append(text(DF2.format(view.trackingMultiplier()) + "x", WHITE))
+                    .append(text("ms | track=", GRAY)).append(text(String.format(java.util.Locale.ROOT, "%.2fx", view.trackingMultiplier()), WHITE))
                     .append(text(" sim=", GRAY)).append(text(view.simulationDistance(), WHITE))
                     .append(text(" view=", GRAY)).append(text(view.viewDistance(), WHITE)));
             }
@@ -240,7 +273,7 @@ public final class SoraPaperCommand {
 
     private static Component colorMspt(final double ms) {
         NamedTextColor color = ms < 25.0 ? GREEN : (ms < 40.0 ? YELLOW : RED);
-        return text(DF.format(ms), color);
+        return text(String.format(java.util.Locale.ROOT, "%.1f", ms), color);
     }
 
     private static Component boolComp(final boolean value) {

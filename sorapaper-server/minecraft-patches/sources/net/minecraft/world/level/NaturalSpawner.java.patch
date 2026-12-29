@@ -44,7 +44,7 @@
 +                        if (chunk.failedSpawnAttempts[mobCategory.ordinal()] > throttleThresholdValue) {
 +                            ticksPerSpawn = Math.max(ticksPerSpawn, spawningThrottle.throttledTicksPerSpawn.getOrDefault(mobCategory, -1));
 +                        }
-+                        spawnThisTick = ticksPerSpawnTmp != 0 && level.getGameTime() % ticksPerSpawn == 0;
++                        spawnThisTick = ticksPerSpawnTmp > 0 && ticksPerSpawn > 0 && level.getGameTime() % ticksPerSpawn == 0;
 +                    }
                      limit = level.getWorld().getSpawnLimit(spawnCategory);
                  }

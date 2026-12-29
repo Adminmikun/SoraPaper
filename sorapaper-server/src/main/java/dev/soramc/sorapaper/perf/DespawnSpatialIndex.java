@@ -40,8 +40,8 @@ public final class DespawnSpatialIndex {
     private DespawnRange.Shape configuredShape;
     private boolean initialized = false;
 
-    private final Reference2IntOpenHashMap<ServerPlayer> playerSlots = new Reference2IntOpenHashMap<>();
-    private final Reference2IntOpenHashMap<ServerPlayer> playerLastSeenTick = new Reference2IntOpenHashMap<>();
+    private final Reference2IntOpenHashMap<Object> playerSlots = new Reference2IntOpenHashMap<>();
+    private final Reference2IntOpenHashMap<Object> playerLastSeenTick = new Reference2IntOpenHashMap<>();
     private int refreshGeneration = 0;
     private boolean active = false;
 
@@ -79,9 +79,42 @@ public final class DespawnSpatialIndex {
     }
 
     public void refreshForTick(final ServerLevel level) {
-        final List<ServerPlayer> players = level.players();
+        this.refreshEntries(
+            level.players(),
+            EntitySelector.PLAYER_AFFECTS_SPAWNING::test,
+            ServerPlayer::getX,
+            ServerPlayer::getY,
+            ServerPlayer::getZ,
+            () -> this.initGrids(level)
+        );
+    }
+
+    int trackedPlayerCountForTesting() {
+        return this.playerSlots.size();
+    }
+
+    void initDefaultGridsForTesting() {
+        this.configuredShape = DespawnRange.Shape.ELLIPSOID;
+        this.grids = new SpatialGrid[] { new EllipsoidSpatialGrid(32, 32, 16), new EllipsoidSpatialGrid(128, 128, 16) };
+        for (int i = 0; i < MOB_CATEGORIES.length; i++) {
+            this.softGridIndex[i] = 0;
+            this.hardGridIndex[i] = 1;
+            this.softHorizLimitSqr[i] = 32.0 * 32.0;
+            this.hardMinLimit[i] = 128;
+        }
+        this.initialized = true;
+    }
+
+    <T> void refreshEntries(
+        final List<T> players,
+        final java.util.function.Predicate<T> eligibility,
+        final java.util.function.ToDoubleFunction<T> xFn,
+        final java.util.function.ToDoubleFunction<T> yFn,
+        final java.util.function.ToDoubleFunction<T> zFn,
+        final Runnable lazyGridInitializer
+    ) {
         if (players.size() <= ACTIVATION_PLAYER_THRESHOLD) {
-            if (this.active) {
+            if (this.active || !this.playerSlots.isEmpty()) { // SoraPaper - clear tracked players even if active was false (e.g. 4 survival + 1 spectator -> spectator leaves)
                 this.clearTrackedPlayers();
                 this.active = false;
             }
@@ -89,20 +122,20 @@ public final class DespawnSpatialIndex {
         }
 
         if (!this.initialized) {
-            this.initGrids(level);
+            lazyGridInitializer.run();
         }
 
         final int gen = ++this.refreshGeneration;
         int eligibleCount = 0;
         for (int i = 0, len = players.size(); i < len; i++) {
-            final ServerPlayer player = players.get(i);
-            if (!EntitySelector.PLAYER_AFFECTS_SPAWNING.test(player)) {
+            final T player = players.get(i);
+            if (!eligibility.test(player)) {
                 continue;
             }
             eligibleCount++;
-            final double x = player.getX();
-            final double y = player.getY();
-            final double z = player.getZ();
+            final double x = xFn.applyAsDouble(player);
+            final double y = yFn.applyAsDouble(player);
+            final double z = zFn.applyAsDouble(player);
             final int fx = Mth.floor(x);
             final int fy = Mth.floor(y);
             final int fz = Mth.floor(z);
@@ -124,10 +157,10 @@ public final class DespawnSpatialIndex {
 
         // Remove any players who left the world or ceased affecting spawning
         if (this.playerSlots.size() != eligibleCount) {
-            final Iterator<Reference2IntMap.Entry<ServerPlayer>> it = this.playerSlots.reference2IntEntrySet().fastIterator();
+            final Iterator<Reference2IntMap.Entry<Object>> it = this.playerSlots.reference2IntEntrySet().fastIterator();
             while (it.hasNext()) {
-                final Reference2IntMap.Entry<ServerPlayer> entry = it.next();
-                final ServerPlayer p = entry.getKey();
+                final Reference2IntMap.Entry<Object> entry = it.next();
+                final Object p = entry.getKey();
                 if (this.playerLastSeenTick.getInt(p) != gen) {
                     final int slot = entry.getIntValue();
                     for (final SpatialGrid grid : this.grids) {
@@ -146,7 +179,7 @@ public final class DespawnSpatialIndex {
         if (this.playerSlots.isEmpty()) {
             return;
         }
-        for (final Reference2IntMap.Entry<ServerPlayer> entry : this.playerSlots.reference2IntEntrySet()) {
+        for (final Reference2IntMap.Entry<Object> entry : this.playerSlots.reference2IntEntrySet()) {
             final int slot = entry.getIntValue();
             for (final SpatialGrid grid : this.grids) {
                 grid.remove(slot);

@@ -42,7 +42,7 @@
          public Block getBlock() {
              return this.owner;
          }
-@@ -1061,8 +_,12 @@
+@@ -1061,6 +_,10 @@
          private static final class Cache {
              private static final Direction[] DIRECTIONS = Direction.values();
              private static final int SUPPORT_TYPE_COUNT = SupportType.values().length;
@@ -51,25 +51,24 @@
 +            private static final Direction.Axis[] DIRECTION_AXIS_VALUES = Direction.Axis.values();
 +            // Leaf end - Cache blockstate cache array
              public final VoxelShape collisionShape;
--            public final boolean largeCollisionShape;
-+            public boolean largeCollisionShape;
+             public final boolean largeCollisionShape;
              private final boolean[] faceSturdy;
-             public final boolean isCollisionShapeFullBlock;
- 
-@@ -1079,12 +_,18 @@
+@@ -1079,12 +_,20 @@
                      );
                  }
  
 -                this.largeCollisionShape = Arrays.stream(Direction.Axis.values())
 -                    .anyMatch(axis -> this.collisionShape.min(axis) < 0.0 || this.collisionShape.max(axis) > 1.0);
-+                // Leaf start - Cache blockstate cache array
++                // Leaf / SoraPaper start - Cache blockstate cache array (preserve final for JLS §17.5 safe publication)
++                boolean largeCollision = false;
 +                for (Direction.Axis axis : DIRECTION_AXIS_VALUES) {
 +                    if (this.collisionShape.min(axis) < 0.0 || this.collisionShape.max(axis) > 1.0) {
-+                        this.largeCollisionShape = true;
++                        largeCollision = true;
 +                        break;
 +                    }
 +                }
-+                // Leaf end - Cache blockstate cache array
++                this.largeCollisionShape = largeCollision;
++                // Leaf / SoraPaper end - Cache blockstate cache array
                  this.faceSturdy = new boolean[DIRECTIONS.length * SUPPORT_TYPE_COUNT];
  
                  for (Direction direction : DIRECTIONS) {

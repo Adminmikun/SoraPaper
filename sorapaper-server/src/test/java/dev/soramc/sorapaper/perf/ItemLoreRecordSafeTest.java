@@ -14,14 +14,8 @@ class ItemLoreRecordSafeTest {
      * with SoraPaper's record-safe fast-path {@code equals()}.
      */
     public record RecordSafeItemLore(List<String> lines, List<String> styledLines) {
-        public static RecordSafeItemLore of(final List<String> lines, final AtomicInteger styleInvocations) {
-            return new RecordSafeItemLore(
-                lines,
-                ItemLoreFastEquals.wrapDefaultStyled(lines, s -> {
-                    styleInvocations.incrementAndGet();
-                    return "styled:" + s;
-                })
-            );
+        public static RecordSafeItemLore of(final List<String> lines, final java.util.function.Function<String, String> transform) {
+            return new RecordSafeItemLore(lines, ItemLoreFastEquals.wrapDefaultStyled(lines, transform));
         }
 
         @Override
@@ -47,18 +41,22 @@ class ItemLoreRecordSafeTest {
     @Test
     void skipsStyledLinesEvaluationOnIdentityEmptyAndDefaultStyledInstances() {
         AtomicInteger styleCalls = new AtomicInteger();
+        java.util.function.Function<String, String> canonicalTransform = s -> {
+            styleCalls.incrementAndGet();
+            return "styled:" + s;
+        };
 
         // 1. Empty lore shares the exact same empty list reference (styledLines == lines)
-        RecordSafeItemLore emptyA = RecordSafeItemLore.of(List.of(), styleCalls);
-        RecordSafeItemLore emptyB = RecordSafeItemLore.of(List.of(), styleCalls);
+        RecordSafeItemLore emptyA = RecordSafeItemLore.of(List.of(), canonicalTransform);
+        RecordSafeItemLore emptyB = RecordSafeItemLore.of(List.of(), canonicalTransform);
         assertSame(emptyA.lines(), emptyA.styledLines());
         assertEquals(emptyA, emptyB);
         assertEquals(0, styleCalls.get());
 
-        // 2. Non-empty default-styled instances skip transform evaluation during equals()
-        RecordSafeItemLore a = RecordSafeItemLore.of(List.of("Sharpness X", "Soulbound"), styleCalls);
-        RecordSafeItemLore b = RecordSafeItemLore.of(List.of("Sharpness X", "Soulbound"), styleCalls);
-        RecordSafeItemLore diff = RecordSafeItemLore.of(List.of("Sharpness IX", "Soulbound"), styleCalls);
+        // 2. Non-empty default-styled instances with shared canonical transform skip transform evaluation during equals()
+        RecordSafeItemLore a = RecordSafeItemLore.of(List.of("Sharpness X", "Soulbound"), canonicalTransform);
+        RecordSafeItemLore b = RecordSafeItemLore.of(List.of("Sharpness X", "Soulbound"), canonicalTransform);
+        RecordSafeItemLore diff = RecordSafeItemLore.of(List.of("Sharpness IX", "Soulbound"), canonicalTransform);
 
         assertEquals(a, a);
         assertEquals(a, b);
@@ -69,9 +67,13 @@ class ItemLoreRecordSafeTest {
     @Test
     void customStyledLinesViaCanonicalConstructorAreComparedAccurately() {
         AtomicInteger styleCalls = new AtomicInteger();
+        java.util.function.Function<String, String> canonicalTransform = s -> {
+            styleCalls.incrementAndGet();
+            return "styled:" + s;
+        };
         List<String> rawLines = List.of("Mythic Blade");
 
-        RecordSafeItemLore defaultStyled = RecordSafeItemLore.of(rawLines, styleCalls);
+        RecordSafeItemLore defaultStyled = RecordSafeItemLore.of(rawLines, canonicalTransform);
         RecordSafeItemLore sameCustomStyled = new RecordSafeItemLore(rawLines, List.of("styled:Mythic Blade"));
         RecordSafeItemLore differentCustomStyled = new RecordSafeItemLore(rawLines, List.of("GOLD:Mythic Blade"));
 
@@ -81,5 +83,21 @@ class ItemLoreRecordSafeTest {
         assertNotEquals(defaultStyled, differentCustomStyled);
         assertNotEquals(differentCustomStyled, defaultStyled);
         assertTrue(styleCalls.get() > 0, "Mixed default vs custom styledLines must evaluate transform to preserve vanilla parity");
+    }
+
+    @Test
+    void defaultStyledListsWithDistinctTransformsOrBackingListsNeverFalseMatch() {
+        List<String> lines = List.of("Alpha");
+        List<String> otherBacking = List.of("Beta");
+        java.util.function.Function<String, String> purple = s -> "PURPLE:" + s;
+        java.util.function.Function<String, String> gold = s -> "GOLD:" + s;
+
+        RecordSafeItemLore a = RecordSafeItemLore.of(lines, purple);
+        RecordSafeItemLore bDiffTransform = RecordSafeItemLore.of(lines, gold);
+        assertNotEquals(a, bDiffTransform, "Distinct transforms must fall back to styledLines comparison and not false-match");
+
+        // Same transform, but styledLines wraps a different backing list than lines
+        RecordSafeItemLore cWrongBacking = new RecordSafeItemLore(lines, ItemLoreFastEquals.wrapDefaultStyled(otherBacking, purple));
+        assertNotEquals(a, cWrongBacking, "DefaultStyledList wrapping a different backing list must not false-match");
     }
 }

@@ -45,6 +45,8 @@ public final class SoraConfigBootstrap {
     public static synchronized void initBeforeMinecraftBootstrap() {
         ensureLoaded();
         loadedBeforeBootstrap = true;
+        SoraRuntimeConfig.reloadFromBootstrap();
+        SoraWorldConfig.reloadAll();
     }
 
     public static boolean wasLoadedBeforeBootstrap() {
@@ -78,21 +80,29 @@ public final class SoraConfigBootstrap {
     /**
      * Reloads runtime configuration from disk. Does not alter {@link SoraStaticConfig}
      * {@code static final} fields, which require a server restart.
+     *
+     * @return {@code true} if the YAML file loaded cleanly; {@code false} if parsing/I/O failed
+     *         (in which case the previous live configuration is preserved untouched).
      */
-    public static synchronized void reload() {
+    public static synchronized boolean reload() {
         Path path = activeConfigPath != null ? activeConfigPath : resolveConfiguredPath();
-        loadInternal(path, true);
+        boolean ok = loadInternal(path, true, true);
+        if (!ok) {
+            return false;
+        }
         SoraRuntimeConfig.reloadFromBootstrap();
         SoraWorldConfig.reloadAll();
+        return true;
     }
 
     /**
      * Loads configuration from an explicit path (used by CLI overrides and unit tests).
      */
-    public static synchronized void loadFromPath(final Path configPath, final boolean createIfMissing) {
-        loadInternal(configPath, createIfMissing);
+    public static synchronized boolean loadFromPath(final Path configPath, final boolean createIfMissing) {
+        boolean ok = loadInternal(configPath, createIfMissing, false);
         SoraRuntimeConfig.reloadFromBootstrap();
         SoraWorldConfig.reloadAll();
+        return ok;
     }
 
     /**
@@ -113,8 +123,12 @@ public final class SoraConfigBootstrap {
         return Paths.get(DEFAULT_CONFIG_PATH);
     }
 
+    private static boolean loadInternal(final Path configPath, final boolean createIfMissing) {
+        return loadInternal(configPath, createIfMissing, false);
+    }
+
     @SuppressWarnings("unchecked")
-    private static void loadInternal(final Path configPath, final boolean createIfMissing) {
+    private static boolean loadInternal(final Path configPath, final boolean createIfMissing, final boolean preserveExistingOnError) {
         activeConfigPath = configPath;
         try {
             if (createIfMissing && !Files.exists(configPath)) {
@@ -130,20 +144,37 @@ public final class SoraConfigBootstrap {
                 Yaml yaml = new Yaml();
                 try (InputStream in = Files.newInputStream(configPath)) {
                     Object parsed = yaml.load(in);
-                    if (parsed instanceof Map<?, ?> map) {
+                    if (parsed == null) {
+                        rootMap = Collections.emptyMap();
+                    } else if (parsed instanceof Map<?, ?> map) {
                         rootMap = deepCopyStringMap((Map<Object, Object>) map);
                     } else {
-                        rootMap = Collections.emptyMap();
+                        LOGGER.error("Invalid SoraPaper configuration root in {} (expected YAML mapping, got {}); {}",
+                            configPath, parsed.getClass().getSimpleName(),
+                            preserveExistingOnError ? "preserving previous live configuration" : "falling back to defaults");
+                        if (!preserveExistingOnError) {
+                            rootMap = Collections.emptyMap();
+                        }
+                        loaded = true;
+                        return false;
                     }
                 }
             } else {
                 rootMap = Collections.emptyMap();
             }
+            loaded = true;
+            return true;
         } catch (IOException | RuntimeException ex) {
-            LOGGER.error("Failed to load SoraPaper configuration from {}; falling back to defaults", configPath, ex);
-            rootMap = Collections.emptyMap();
+            LOGGER.error("Failed to load SoraPaper configuration from {}; {}",
+                configPath,
+                preserveExistingOnError ? "preserving previous live configuration" : "falling back to defaults",
+                ex);
+            if (!preserveExistingOnError) {
+                rootMap = Collections.emptyMap();
+            }
+            loaded = true;
+            return false;
         }
-        loaded = true;
     }
 
     @SuppressWarnings("unchecked")
@@ -272,19 +303,45 @@ public final class SoraConfigBootstrap {
         return override != null ? coerceStringList(override, fallback) : fallback;
     }
 
+    public static boolean hasWorldOverride(final String worldName, final String relativePath) {
+        ensureLoaded();
+        return lookupWorldOverride(worldName, relativePath) != null;
+    }
+
     private static Object lookupWorldOverride(final String worldName, final String relativePath) {
-        if (worldName == null || worldName.isEmpty()) {
+        if (worldName == null || worldName.isEmpty() || relativePath == null || relativePath.isEmpty()) {
             return null;
         }
-        Object direct = lookupRaw("worlds." + worldName + "." + relativePath);
-        if (direct != null) {
-            return direct;
+        Object worldsObj = rootMap.get("worlds");
+        if (!(worldsObj instanceof Map<?, ?> worldsMap)) {
+            return null;
         }
-        String lower = worldName.toLowerCase(Locale.ROOT);
-        if (!lower.equals(worldName)) {
-            return lookupRaw("worlds." + lower + "." + relativePath);
+        Object worldSection = worldsMap.get(worldName);
+        if (worldSection == null) {
+            String lower = worldName.toLowerCase(Locale.ROOT);
+            if (!lower.equals(worldName)) {
+                worldSection = worldsMap.get(lower);
+            }
         }
-        return null;
+        if (!(worldSection instanceof Map<?, ?>)) {
+            return null;
+        }
+        return lookupFromNode(worldSection, relativePath);
+    }
+
+    private static Object lookupFromNode(final Object startNode, final String relativePath) {
+        String[] segments = relativePath.split("\\.");
+        Object current = startNode;
+        for (String segment : segments) {
+            if (!(current instanceof Map<?, ?> map)) {
+                return null;
+            }
+            current = map.get(segment);
+            if (current == null) {
+                return null;
+            }
+        }
+        return current;
     }
 
     private static boolean coerceBool(final Object value, final boolean defaultValue) {
@@ -409,6 +466,10 @@ public final class SoraConfigBootstrap {
               - minecraft:hoglin
               - minecraft:zombified_piglin
               - minecraft:goat
+              - minecraft:warden               # Boss Brain AI (sonic boom / sniffing)
+              - minecraft:copper_golem         # 26.2 Brain item sorter
+              - minecraft:creaking             # 32-block stare-freeze Brain AI
+              - minecraft:breeze               # Trial Chamber Brain combat mob
 
         async:
           mob-spawning:

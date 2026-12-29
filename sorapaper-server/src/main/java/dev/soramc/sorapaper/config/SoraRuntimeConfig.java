@@ -24,7 +24,11 @@ public final class SoraRuntimeConfig {
         "minecraft:axolotl",
         "minecraft:hoglin",
         "minecraft:zombified_piglin",
-        "minecraft:goat"
+        "minecraft:goat",
+        "minecraft:warden",
+        "minecraft:copper_golem",
+        "minecraft:creaking",
+        "minecraft:breeze"
     );
 
     public static final List<String> DEFAULT_EXEMPT_PARTICLES = List.of(

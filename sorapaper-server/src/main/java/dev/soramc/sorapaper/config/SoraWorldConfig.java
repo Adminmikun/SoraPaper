@@ -38,6 +38,12 @@ public final class SoraWorldConfig {
         }
     }
 
+    public static void evict(final String worldName) {
+        if (worldName != null) {
+            WORLD_CACHE.remove(worldName);
+        }
+    }
+
     public static void clearCacheForTesting() {
         WORLD_CACHE.clear();
     }
@@ -76,7 +82,7 @@ public final class SoraWorldConfig {
         int dabDistMod = Math.max(1, SoraConfigBootstrap.getWorldInt(world, "ai.dab.activation-dist-mod", g.dabActivationDistMod()));
         boolean dabDontWater = SoraConfigBootstrap.getWorldBool(world, "ai.dab.dont-enable-if-in-water", g.dabDontEnableIfInWater());
         boolean dabExemptNamedPdc = SoraConfigBootstrap.getWorldBool(world, "ai.dab.exempt-named-and-pdc-entities", g.dabExemptNamedAndPdcEntities());
-        Set<String> dabBlacklist = SoraConfigBootstrap.hasKey("worlds." + world + ".ai.dab.blacklisted-entities")
+        Set<String> dabBlacklist = SoraConfigBootstrap.hasWorldOverride(world, "ai.dab.blacklisted-entities")
             ? SoraRuntimeConfig.normalizeResourceIdSet(SoraConfigBootstrap.getWorldStringList(world, "ai.dab.blacklisted-entities", SoraRuntimeConfig.DEFAULT_DAB_BLACKLIST))
             : g.dabBlacklistedEntities();
 

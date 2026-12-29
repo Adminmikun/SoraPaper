@@ -1,11 +1,22 @@
 --- a/net/minecraft/world/item/component/ItemLore.java
 +++ b/net/minecraft/world/item/component/ItemLore.java
-@@ -27,7 +_,7 @@
+@@ -18,16 +_,17 @@
+ import net.minecraft.world.item.TooltipFlag;
+ 
+ public record ItemLore(List<Component> lines, List<Component> styledLines) implements TooltipProvider {
++    private static final Style LORE_STYLE = Style.EMPTY.withColor(ChatFormatting.DARK_PURPLE).withItalic(true);
++    private static final java.util.function.Function<Component, Component> LORE_STYLE_TRANSFORM = component -> ComponentUtils.mergeStyles(component, LORE_STYLE); // SoraPaper - canonical singleton transform for ItemLoreFastEquals identity (must precede EMPTY!)
+     public static final ItemLore EMPTY = new ItemLore(List.of());
+     public static final int MAX_LINES = 256;
+-    private static final Style LORE_STYLE = Style.EMPTY.withColor(ChatFormatting.DARK_PURPLE).withItalic(true);
+     public static final Codec<ItemLore> CODEC = ComponentSerialization.CODEC.sizeLimitedListOf(256).xmap(ItemLore::new, ItemLore::lines);
+     public static final StreamCodec<RegistryFriendlyByteBuf, ItemLore> STREAM_CODEC = ComponentSerialization.STREAM_CODEC
+         .apply(ByteBufCodecs.list(256))
          .map(ItemLore::new, ItemLore::lines);
  
      public ItemLore(final List<Component> lines) {
 -        this(lines, Lists.transform(lines, component -> ComponentUtils.mergeStyles(component, LORE_STYLE)));
-+        this(lines, dev.soramc.sorapaper.perf.ItemLoreFastEquals.wrapDefaultStyled(lines, component -> ComponentUtils.mergeStyles(component, LORE_STYLE))); // SoraPaper - record-safe ItemLore fast equals
++        this(lines, dev.soramc.sorapaper.perf.ItemLoreFastEquals.wrapDefaultStyled(lines, LORE_STYLE_TRANSFORM)); // SoraPaper - record-safe ItemLore fast equals
      }
  
      public ItemLore {

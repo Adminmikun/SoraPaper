@@ -9,11 +9,21 @@
      public static final int MOVE_ITEM_SPEED = 8;
      public static final int HOPPER_CONTAINER_SIZE = 5;
      private static final int[][] CACHED_SLOTS = new int[54][];
-@@ -119,6 +_,7 @@
+@@ -119,6 +_,17 @@
  
      @Override
      public void setBlockState(final BlockState blockState) {
-+        if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES && this.level != null && !this.level.isClientSide() && blockState.getValue(HopperBlock.FACING) != this.getBlockState().getValue(HopperBlock.FACING)) this.invalidateCachedData(); // Leaves - Lithium Sleeping Block Entity
++        // Leaves / SoraPaper start - Lithium Sleeping Block Entity (wake up on redstone unlock for ImpulseSV/MIS sorters)
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES && this.level != null && !this.level.isClientSide()) {
++            final BlockState oldState = this.getBlockState();
++            if (blockState.getValue(HopperBlock.FACING) != oldState.getValue(HopperBlock.FACING)) {
++                this.invalidateCachedData();
++            }
++            if (!oldState.getValue(HopperBlock.ENABLED) && blockState.getValue(HopperBlock.ENABLED)) {
++                this.wakeUpNow();
++            }
++        }
++        // Leaves / SoraPaper end - Lithium Sleeping Block Entity
          super.setBlockState(blockState);
          this.facing = blockState.getValue(HopperBlock.FACING);
      }
@@ -35,21 +45,47 @@
              if (!result && entity.level.spigotConfig.hopperCheck > 1) {
                  entity.setCooldown(entity.level.spigotConfig.hopperCheck);
              }
-@@ -200,6 +_,14 @@
-             if (changed) {
-                 entity.setCooldown(level.spigotConfig.hopperTransfer); // Spigot
-                 setChanged(level, pos, state);
-+                // Leaves start - Lithium Sleeping Block Entity
-+                if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES
-+                    && !entity.isOnCooldown()
-+                    && !entity.isSleeping()
-+                    && !state.getValue(HopperBlock.ENABLED)) {
-+                    entity.lithium$startSleeping();
+@@ -186,21 +_,25 @@
+             return false;
+         }
+ 
+-        if (!entity.isOnCooldown() && state.getValue(HopperBlock.ENABLED)) {
+-            boolean changed = false;
+-            final int fullState = getFullState(entity); // Paper - Perf: Optimize Hoppers
+-            if (fullState != HOPPER_EMPTY) { // Paper - Perf: Optimize Hoppers
+-                changed = ejectItems(level, pos, entity);
+-            }
+-
+-            if (changed || fullState != HOPPER_IS_FULL) { // Paper - Perf: Optimize Hoppers
+-                changed |= action.getAsBoolean();
+-            }
+-
+-            if (changed) {
+-                entity.setCooldown(level.spigotConfig.hopperTransfer); // Spigot
+-                setChanged(level, pos, state);
+-                return true;
++        if (!entity.isOnCooldown()) {
++            if (state.getValue(HopperBlock.ENABLED)) {
++                boolean changed = false;
++                final int fullState = getFullState(entity); // Paper - Perf: Optimize Hoppers
++                if (fullState != HOPPER_EMPTY) { // Paper - Perf: Optimize Hoppers
++                    changed = ejectItems(level, pos, entity);
 +                }
-+                // Leaves end - Lithium Sleeping Block Entity
-                 return true;
++
++                if (changed || fullState != HOPPER_IS_FULL) { // Paper - Perf: Optimize Hoppers
++                    changed |= action.getAsBoolean();
++                }
++
++                if (changed) {
++                    entity.setCooldown(level.spigotConfig.hopperTransfer); // Spigot
++                    setChanged(level, pos, state);
++                    return true;
++                }
++            } else if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES && !entity.isSleeping()) { // Leaves / SoraPaper - sleep while redstone-locked; wakes on setBlockState ENABLED false->true
++                entity.lithium$startSleeping();
              }
          }
+ 
 @@ -375,6 +_,7 @@
      private static void applyCooldown(final Hopper hopper) {
          if (hopper instanceof HopperBlockEntity blockEntity && blockEntity.getLevel() != null) {
@@ -158,7 +194,7 @@
      }
  
      public static void entityInside(final Level level, final BlockPos pos, final BlockState blockState, final Entity entity, final HopperBlockEntity hopper) {
-@@ -776,4 +_,762 @@
+@@ -776,4 +_,810 @@
      protected AbstractContainerMenu createMenu(final int containerId, final Inventory inventory) {
          return new HopperMenu(containerId, inventory, this);
      }
@@ -202,7 +238,11 @@
 +    private boolean shouldCheckSleep;
 +
 +    private void checkSleepingConditions() {
-+        if (this.cooldownTime > 0 || this.getLevel() == null || skipNextSleepCheckAfterCooldown) {
++        if (this.skipNextSleepCheckAfterCooldown) {
++            this.skipNextSleepCheckAfterCooldown = false; // SoraPaper - reset flag so hopper can resume sleeping on subsequent ticks
++            return;
++        }
++        if (this.cooldownTime > 0 || this.sorapaper$pushCooldown > 0 || this.getLevel() == null) {
 +            return;
 +        }
 +        if (isSleeping()) {
@@ -814,10 +854,11 @@
 +            hopperBlockEntity.insertStackList.getOccupiedSlots() == 0;
 +
 +        boolean insertInventoryHandlesModdedCooldown =
-+            insertInventory.canReceiveTransferCooldown() &&
-+                hopperBlockEntity.insertStackList != null ?
-+                hopperBlockEntity.insertStackList.getOccupiedSlots() == 0 :
-+                insertInventory.isEmpty();
++            insertInventory.canReceiveTransferCooldown() && (
++                hopperBlockEntity.insertStackList != null
++                    ? hopperBlockEntity.insertStackList.getOccupiedSlots() == 0
++                    : insertInventory.isEmpty()
++            );
 +
 +        skipPushModeEventFire = skipHopperEvents;
 +        //noinspection ConstantConditions
@@ -825,16 +866,36 @@
 +            Direction fromDirection = hopperBlockEntity.facing.getOpposite();
 +            int size = hopperStackList.size();
 +            for (int i = 0; i < size; ++i) {
-+                ItemStack transferStack = hopperStackList.get(i);
-+                if (!transferStack.isEmpty()) {
-+                    if (!skipPushModeEventFire && canTakeItemFromContainer(insertInventory, hopperBlockEntity, transferStack, i, Direction.DOWN)) {
-+                        transferStack = callPushMoveEvent(insertInventory, transferStack, hopperBlockEntity);
-+                        if (transferStack == null) { // cancelled
++                ItemStack origStack = hopperStackList.get(i);
++                if (!origStack.isEmpty()) {
++                    // SoraPaper start - InventoryMoveItemEvent count-1 mirror & replacement-safe push (fixes #36-6 item dupe)
++                    ItemStack transferStack = origStack;
++                    boolean eventReplaced = false;
++                    if (!skipPushModeEventFire && canTakeItemFromContainer(insertInventory, hopperBlockEntity, origStack, i, Direction.DOWN)) {
++                        final int originalItemCount = origStack.getCount();
++                        origStack.setCount(1);
++                        ItemStack movedItem = callPushMoveEvent(insertInventory, origStack, hopperBlockEntity);
++                        origStack.setCount(originalItemCount);
++                        if (movedItem == null) { // cancelled
 +                            break;
 +                        }
++                        if (movedItem != origStack) {
++                            transferStack = movedItem;
++                            eventReplaced = true;
++                        }
 +                    }
-+                    boolean transferSuccess = net.caffeinemc.mods.lithium.common.hopper.HopperHelper.tryMoveSingleItem(insertInventory, transferStack, fromDirection);
++                    final boolean transferSuccess;
++                    if (eventReplaced && transferStack.isEmpty()) {
++                        transferSuccess = true;
++                    } else {
++                        transferSuccess = net.caffeinemc.mods.lithium.common.hopper.HopperHelper.tryMoveSingleItem(insertInventory, transferStack, fromDirection);
++                    }
 +                    if (transferSuccess) {
++                        if (eventReplaced) {
++                            origStack.shrink(1);
++                            hopperBlockEntity.setChanged();
++                        }
++                    // SoraPaper end
 +                        if (insertInventoryWasEmptyHopperNotDisabled) {
 +                            HopperBlockEntity receivingHopper = (HopperBlockEntity) insertInventory;
 +                            int k = 8;
@@ -852,6 +913,14 @@
 +                }
 +            }
 +        }
++        // SoraPaper start - dedicated push-only cooldown when target container is full under Lithium path (default 0 = disabled; never touches shared cooldownTime)
++        if (hopperStackList.getOccupiedSlots() > 0) {
++            final int pushCooldown = dev.soramc.sorapaper.config.SoraWorldConfig.forWorld(world.getWorld().getName()).hopperFullPushCooldownTicks();
++            if (pushCooldown > 0) {
++                hopperBlockEntity.sorapaper$pushCooldown = pushCooldown;
++            }
++        }
++        // SoraPaper end
 +        hopperBlockEntity.myModCountAtLastInsert = hopperStackList.getModCount();
 +        if (hopperBlockEntity.insertStackList != null) {
 +            hopperBlockEntity.insertStackListModCount = hopperBlockEntity.insertStackList.getModCount();
@@ -885,18 +954,33 @@
 +        int fromSize = availableSlots != null ? availableSlots.length : from.getContainerSize();
 +        for (int i = 0; i < fromSize; i++) {
 +            int fromSlot = availableSlots != null ? availableSlots[i] : i;
-+            ItemStack itemStack = fromStackList.get(fromSlot);
-+            if (!itemStack.isEmpty() && canTakeItemFromContainer(to, from, itemStack, fromSlot, Direction.DOWN)) {
++            ItemStack origStack = fromStackList.get(fromSlot);
++            if (!origStack.isEmpty() && canTakeItemFromContainer(to, from, origStack, fromSlot, Direction.DOWN)) {
++                // SoraPaper start - InventoryMoveItemEvent count-1 mirror & honor event.setItem(...) replacement (fixes #36-6)
++                ItemStack eventReplacedStack = null;
 +                if (!skipPullModeEventFire) {
-+                    itemStack = callPullMoveEvent(to, from, itemStack);
-+                    if (itemStack == null) { // cancelled
++                    final int originalItemCount = origStack.getCount();
++                    origStack.setCount(1);
++                    ItemStack movedItem = callPullMoveEvent(to, from, origStack);
++                    origStack.setCount(originalItemCount);
++                    if (movedItem == null) { // cancelled
 +                        return true;
++                    }
++                    if (movedItem != origStack) {
++                        eventReplacedStack = movedItem;
 +                    }
 +                }
 +                //calling removeStack is necessary due to its side effects (markDirty in LootableContainerBlockEntity)
 +                ItemStack takenItem = from.removeItem(fromSlot, 1);
 +                assert !takenItem.isEmpty();
-+                boolean transferSuccess = net.caffeinemc.mods.lithium.common.hopper.HopperHelper.tryMoveSingleItem(to, takenItem, null);
++                final boolean transferSuccess;
++                if (eventReplacedStack != null) {
++                    transferSuccess = eventReplacedStack.isEmpty()
++                        || net.caffeinemc.mods.lithium.common.hopper.HopperHelper.tryMoveSingleItem(to, eventReplacedStack, null);
++                } else {
++                    transferSuccess = net.caffeinemc.mods.lithium.common.hopper.HopperHelper.tryMoveSingleItem(to, takenItem, null);
++                }
++                // SoraPaper end
 +                if (transferSuccess) {
 +                    to.setChanged();
 +                    from.setChanged();

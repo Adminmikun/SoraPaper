@@ -73,7 +73,7 @@
          // CraftBukkit start - tree generation
          if (this.captureTreeGeneration) {
              // Paper start - Protect Bedrock and End Portal/Frames from being destroyed
-@@ -1495,25 +_,43 @@
+@@ -1495,25 +_,46 @@
          boolean tickBlockEntities = this.tickRateManager().runsNormally();
  
          int tickedEntities = 0; // Paper - rewrite chunk system
@@ -94,6 +94,9 @@
 +            } else if (tickBlockEntities) {
 +                // SoraPaper start - 2-register chunk-key cache for shouldTickBlocksAt
 +                final BlockPos tickerPos = ticker.getPos();
++                if (tickerPos == null) {
++                    continue; // Lithium SleepingBlockEntity.SLEEPING_BLOCK_ENTITY_TICKER returns null pos
++                }
 +                final long chunkKey = net.minecraft.world.level.ChunkPos.pack(tickerPos.getX() >> 4, tickerPos.getZ() >> 4);
 +                final boolean shouldTick;
 +                if (chunkKey == lastChunkKey) {

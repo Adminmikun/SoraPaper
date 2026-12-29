@@ -1,3 +1,7 @@
+/*
+ * License: GPL-3.0-only (https://www.gnu.org/licenses/gpl-3.0.html)
+ * Origin: Paper PR #9970 (Fix MC-117075 Block Entities Unload Lag Spike) & LeafMC (https://github.com/Winds-Studio/Leaf)
+ */
 package org.dreeam.leaf.util.list;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;

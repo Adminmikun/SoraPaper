@@ -69,6 +69,10 @@ ai:
       - minecraft:hoglin
       - minecraft:zombified_piglin
       - minecraft:goat
+      - minecraft:warden
+      - minecraft:copper_golem
+      - minecraft:creaking
+      - minecraft:breeze
 
 async:
   mob-spawning:

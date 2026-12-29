@@ -61,7 +61,11 @@ public final class ItemLoreFastEquals {
         if (selfStyled == selfLines && otherStyled == otherLines) {
             return true;
         }
-        if (selfStyled instanceof DefaultStyledList<?> && otherStyled instanceof DefaultStyledList<?>) {
+        if (selfStyled instanceof DefaultStyledList<?> a
+                && otherStyled instanceof DefaultStyledList<?> b
+                && a.backing == selfLines
+                && b.backing == otherLines
+                && a.transform == b.transform) {
             return true;
         }
         return Objects.equals(selfStyled, otherStyled);

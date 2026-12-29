@@ -16,27 +16,30 @@
          this.nodeEvaluator = nodeEvaluator;
          this.maxVisitedNodes = maxVisitedNodes;
      }
-@@ -49,26 +_,84 @@
+@@ -49,26 +_,87 @@
          final float maxVisitedNodesMultiplier
      ) {
          this.openSet.clear();
 -        this.nodeEvaluator.prepare(level, entity);
 -        Node from = this.nodeEvaluator.getStart();
 +        // Kaiiju / SoraPaper start - petal - async path processing with short-path sync guard
++        if (targets.isEmpty()) {
++            return null;
++        }
 +        boolean runAsync = this.nodeEvaluatorGenerator != null && dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_PATHFINDING;
 +        if (runAsync) {
 +            final int minDistSqr = dev.soramc.sorapaper.config.SoraRuntimeConfig.get().asyncPathfindingMinDistanceSquared();
-+            if (minDistSqr > 0 && !targets.isEmpty()) {
++            if (minDistSqr > 0) {
 +                final BlockPos startPos = entity.blockPosition();
-+                double closestDistSqr = Double.MAX_VALUE;
++                double furthestDistSqr = 0.0;
 +                for (final BlockPos targetPos : targets) {
 +                    final double distSqr = startPos.distSqr(targetPos);
-+                    if (distSqr < closestDistSqr) {
-+                        closestDistSqr = distSqr;
++                    if (distSqr > furthestDistSqr) {
++                        furthestDistSqr = distSqr;
 +                    }
 +                }
-+                if (closestDistSqr <= minDistSqr) {
-+                    runAsync = false; // Short path runs synchronously using 32K PathTypeCache
++                if (furthestDistSqr <= minDistSqr) {
++                    runAsync = false; // All targets within min-async-distance: run synchronously using 32K PathTypeCache
 +                }
 +            }
 +        }

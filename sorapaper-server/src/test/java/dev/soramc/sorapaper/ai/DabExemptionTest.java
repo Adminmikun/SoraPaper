@@ -25,19 +25,23 @@ class DabExemptionTest {
         SoraConfigBootstrap.loadFromPath(tempDir.resolve("sorapaper.yml"), true);
         SoraWorldConfig worldCfg = SoraWorldConfig.forWorld("world");
 
-        // Allay MUST be exempt by default (both short and namespaced forms)
+        // Allay, Warden, Copper Golem, Creaking, and Breeze MUST be exempt by default (both short and namespaced forms)
         assertTrue(DabExemptionHelper.isEntityExempt("minecraft:allay", false, false, false, false, false, false, worldCfg));
         assertTrue(DabExemptionHelper.isEntityExempt("allay", false, false, false, false, false, false, worldCfg));
+        assertTrue(DabExemptionHelper.isEntityExempt("minecraft:warden", false, false, false, false, false, false, worldCfg));
+        assertTrue(DabExemptionHelper.isEntityExempt("minecraft:copper_golem", false, false, false, false, false, false, worldCfg));
+        assertTrue(DabExemptionHelper.isEntityExempt("minecraft:creaking", false, false, false, false, false, false, worldCfg));
+        assertTrue(DabExemptionHelper.isEntityExempt("minecraft:breeze", false, false, false, false, false, false, worldCfg));
 
-        // Plain piglin/copper_golem/breeze without tags/name is eligible for DAB
+        // Plain piglin/camel/armadillo without tags/name remain eligible for DAB
         assertFalse(DabExemptionHelper.isEntityExempt("minecraft:piglin", false, false, false, false, false, false, worldCfg));
-        assertFalse(DabExemptionHelper.isEntityExempt("minecraft:copper_golem", false, false, false, false, false, false, worldCfg));
-        assertFalse(DabExemptionHelper.isEntityExempt("minecraft:breeze", false, false, false, false, false, false, worldCfg));
+        assertFalse(DabExemptionHelper.isEntityExempt("minecraft:camel", false, false, false, false, false, false, worldCfg));
+        assertFalse(DabExemptionHelper.isEntityExempt("minecraft:armadillo", false, false, false, false, false, false, worldCfg));
 
         // Custom-named / foreign-PDC / scoreboard-tagged bosses (EliteMobs / MythicMobs / SoraPet) MUST be exempt
         assertTrue(DabExemptionHelper.isEntityExempt("minecraft:piglin", true, false, false, false, false, false, worldCfg));
-        assertTrue(DabExemptionHelper.isEntityExempt("minecraft:warden", false, true, false, false, false, false, worldCfg));
-        assertTrue(DabExemptionHelper.isEntityExempt("minecraft:breeze", false, false, true, false, false, false, worldCfg));
+        assertTrue(DabExemptionHelper.isEntityExempt("minecraft:camel", false, true, false, false, false, false, worldCfg));
+        assertTrue(DabExemptionHelper.isEntityExempt("minecraft:armadillo", false, false, true, false, false, false, worldCfg));
 
         // Non-aquatic mob in water MUST be exempt when dont-enable-if-in-water=true; aquatic mob still eligible
         assertTrue(DabExemptionHelper.isEntityExempt("minecraft:piglin", false, false, false, true, false, false, worldCfg));

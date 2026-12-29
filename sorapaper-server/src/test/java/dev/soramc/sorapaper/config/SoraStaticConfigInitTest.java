@@ -131,11 +131,70 @@ class SoraStaticConfigInitTest {
                 max-tick-freq: 15
             """, StandardCharsets.UTF_8);
 
-        SoraConfigBootstrap.reload();
+        assertTrue(SoraConfigBootstrap.reload(), "Valid YAML reload must return true");
         assertEquals(SoraRuntimeConfig.DeploymentMode.PROXY, SoraRuntimeConfig.get().deploymentMode());
         assertEquals(14, SoraRuntimeConfig.get().dabStartDistance());
         assertEquals(15, SoraRuntimeConfig.get().dabMaxTickFreq());
         assertEquals(14, overworld.dabStartDistance());
+    }
+
+    @Test
+    void malformedYamlReloadPreservesLiveConfigAndSupportsDottedAndCaseInsensitiveWorldOverrides(@TempDir final Path tempDir) throws Exception {
+        Path cfgFile = tempDir.resolve("sorapaper.yml");
+        Files.writeString(cfgFile, """
+            config-version: 1
+            deployment:
+              mode: standalone
+            ai:
+              dab:
+                start-distance: 18
+                max-tick-freq: 12
+            worlds:
+              world_arena:
+                ai:
+                  dab:
+                    blacklisted-entities:
+                      - minecraft:piglin
+              "world.season1":
+                opt:
+                  hopper-full-push-cooldown-ticks: 6
+                ai:
+                  dab:
+                    blacklisted-entities:
+                      - minecraft:sniffer
+            """, StandardCharsets.UTF_8);
+
+        assertTrue(SoraConfigBootstrap.loadFromPath(cfgFile, false));
+        assertEquals(18, SoraRuntimeConfig.get().dabStartDistance());
+        assertEquals(12, SoraRuntimeConfig.get().dabMaxTickFreq());
+
+        // Case-insensitive lookup for world_arena via mixed-case World_Arena
+        SoraWorldConfig arena = SoraWorldConfig.forWorld("World_Arena");
+        assertTrue(arena.dabBlacklistedEntities().contains("minecraft:piglin"));
+        assertFalse(arena.dabBlacklistedEntities().contains("minecraft:allay"));
+
+        // World name containing literal dots must resolve directly without splitting worldName on '.'
+        SoraWorldConfig dotted = SoraWorldConfig.forWorld("world.season1");
+        assertEquals(6, dotted.hopperFullPushCooldownTicks());
+        assertTrue(dotted.dabBlacklistedEntities().contains("minecraft:sniffer"));
+        assertFalse(dotted.dabBlacklistedEntities().contains("minecraft:allay"));
+
+        // Eviction removes world entry so subsequent lookup builds a fresh instance
+        SoraWorldConfig.evict("world.season1");
+        assertNotSame(dotted, SoraWorldConfig.forWorld("world.season1"));
+
+        // Corrupt the YAML file with a syntax error and reload -> MUST return false & preserve live values!
+        Files.writeString(cfgFile, "ai:\n  dab:\n    start-distance: [unterminated\n", StandardCharsets.UTF_8);
+        assertFalse(SoraConfigBootstrap.reload(), "Malformed YAML reload must return false");
+        assertEquals(SoraRuntimeConfig.DeploymentMode.STANDALONE, SoraRuntimeConfig.get().deploymentMode(), "Live mode must be preserved");
+        assertEquals(18, SoraRuntimeConfig.get().dabStartDistance(), "Live DAB start-distance must be preserved");
+        assertEquals(12, SoraRuntimeConfig.get().dabMaxTickFreq(), "Live DAB max-tick-freq must be preserved");
+        assertEquals(6, SoraWorldConfig.forWorld("world.season1").hopperFullPushCooldownTicks(), "Live world override must be preserved");
+
+        // Non-mapping root (plain scalar) must also fail reload and preserve live config
+        Files.writeString(cfgFile, "just-a-string-not-a-map\n", StandardCharsets.UTF_8);
+        assertFalse(SoraConfigBootstrap.reload(), "Non-map YAML root must return false");
+        assertEquals(18, SoraRuntimeConfig.get().dabStartDistance());
     }
 
     @Test

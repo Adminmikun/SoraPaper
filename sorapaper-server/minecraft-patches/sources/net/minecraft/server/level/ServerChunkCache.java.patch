@@ -56,7 +56,7 @@
 -    }
 +
 +        // Pufferfish / Leaf / SoraPaper start - JMM-safe Async Mob Spawning
-+        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_MOB_SPAWNING && this.level.tickRateManager().runsNormally()) {
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.ASYNC_MOB_SPAWNING && (this.spawnFriendlies || this.spawnEnemies) && this.level.tickRateManager().runsNormally()) {
 +            if (this.firstRunSpawnCounts) {
 +                this.firstRunSpawnCounts = false;
 +                this._pufferfish_spawnCountsReady.set(true);
