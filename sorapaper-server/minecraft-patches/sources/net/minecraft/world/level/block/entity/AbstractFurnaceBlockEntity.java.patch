@@ -25,6 +25,21 @@
      }
  
      private static void consumeFuel(final NonNullList<ItemStack> items, final ItemStack fuel) {
+@@ -399,6 +_,14 @@
+             this.cookingTimer = 0;
+             this.setChanged();
+         }
++        // SoraPaper start - wake sleeping furnace when plugins (FurnaceInventory#setFuel) or /item replace modify non-input slots
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES
++                && this.isSleeping()
++                && this.level != null
++                && !this.level.isClientSide()) {
++            this.wakeUpNow();
++        }
++        // SoraPaper end
+     }
+ 
+     @Override
 @@ -510,4 +_,57 @@
              this.getRecipesToAwardAndPopExperience(serverLevel, Vec3.atCenterOf(pos));
          }

@@ -100,19 +100,19 @@
      }
  
      public boolean isActive(final Activity activity) {
-@@ -383,6 +_,12 @@
-     }
+@@ -384,6 +_,12 @@
  
      public void tick(final ServerLevel level, final E body) {
-+        // Pufferfish / SoraPaper start - Central Hardened DAB gate covering all 26.2 Brain mobs
+         this.forgetOutdatedMemories();
++        // Pufferfish / SoraPaper start - Central Hardened DAB gate covering all 26.2 Brain mobs (throttles sensors & behaviors only; memory TTLs remain vanilla 20 TPS)
 +        if (dev.soramc.sorapaper.config.SoraStaticConfig.DAB_ENABLED
 +                && !dev.soramc.sorapaper.ai.DabExemptionHelper.shouldTickBrain(body.sorapaper$behaviorTick++, body.activatedPriority)) {
 +            return;
 +        }
 +        // Pufferfish / SoraPaper end
-         this.forgetOutdatedMemories();
          this.tickSensors(level, body);
          this.startEachNonRunningBehavior(level, body);
+         this.tickEachRunningBehavior(level, body);
 @@ -396,40 +_,134 @@
      }
  

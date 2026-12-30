@@ -82,37 +82,49 @@ public final class AsyncTracker {
         return this.local;
     }
 
+    public static boolean hasStillRunningFutures(final Future<?> @Nullable [] futures) {
+        if (futures == null) {
+            return false;
+        }
+        for (final Future<?> f : futures) {
+            if (f != null && !f.isDone()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean hasUnfinishedTimedOutWorkers() {
         final Future<TrackerCtx>[] stalled = this.inFlightTimedOut;
         if (stalled == null) {
             return false;
         }
-        for (final Future<TrackerCtx> f : stalled) {
-            if (f != null && !f.isDone()) {
-                return true;
-            }
+        if (hasStillRunningFutures(stalled)) {
+            return true;
         }
         this.inFlightTimedOut = null;
         return false;
     }
 
-    private void warnUndrainedRunningBatchRateLimited(final ServerLevel world) {
+    private void warnSkippedLaunchRateLimited(final ServerLevel world, final String reason) {
         final long now = System.nanoTime();
         if (!this.hasLoggedUndrainedWarn) {
             this.hasLoggedUndrainedWarn = true;
             this.lastUndrainedWarnNs = now;
             this.suppressedUndrainedWarns = 0L;
             MinecraftServer.LOGGER.warn(
-                "[SoraPaper] Skipping async tracker launch for {} because previous batch is still running and undrained.",
-                world.dimension().identifier()
+                "[SoraPaper] Skipping async tracker launch for {} because {}.",
+                world.dimension().identifier(),
+                reason
             );
         } else if (now - this.lastUndrainedWarnNs >= UNDRAINED_WARN_INTERVAL_NS) {
             final long suppressed = this.suppressedUndrainedWarns;
             this.lastUndrainedWarnNs = now;
             this.suppressedUndrainedWarns = 0L;
             MinecraftServer.LOGGER.warn(
-                "[SoraPaper] Skipping async tracker launch for {} because previous batch is still running and undrained ({} similar skips suppressed).",
+                "[SoraPaper] Skipping async tracker launch for {} because {} ({} similar skips suppressed).",
                 world.dimension().identifier(),
+                reason,
                 suppressed
             );
         } else {
@@ -133,21 +145,16 @@ public final class AsyncTracker {
         // SoraPaper: never launch an overlapping async tracker batch while a previously timed-out
         // worker is still running against ServerEntity state in this world.
         if (hasUnfinishedTimedOutWorkers()) {
-            MinecraftServer.LOGGER.warn(
-                "[SoraPaper] Skipping async tracker launch for {} while timed-out worker futures are still finishing.",
-                world.dimension().identifier()
-            );
+            warnSkippedLaunchRateLimited(world, "timed-out worker futures are still finishing");
             return;
         }
         // SoraPaper: verify previous this.fut batch has finished draining strictly BEFORE executor.submitOrRun(...)
         // to prevent task leaks and concurrent ServerEntity mutation.
         final Future<TrackerCtx>[] previous = this.fut;
         if (previous != null) {
-            for (final Future<TrackerCtx> f : previous) {
-                if (f != null && !f.isDone()) {
-                    warnUndrainedRunningBatchRateLimited(world);
-                    return;
-                }
+            if (hasStillRunningFutures(previous)) {
+                warnSkippedLaunchRateLimited(world, "previous batch is still running and undrained");
+                return;
             }
             MinecraftServer.LOGGER.warn(
                 "[SoraPaper] Draining completed but undrained async tracker batch for {} before launching next tick.",
@@ -251,16 +258,10 @@ public final class AsyncTracker {
             return;
         }
         if (outcome.timedOut()) {
-            boolean anyStillRunning = false;
-            for (Future<TrackerCtx> f : futures) {
-                if (f != null && !f.isDone()) {
-                    f.cancel(false);
-                    if (!f.isDone()) {
-                        anyStillRunning = true;
-                    }
-                }
-            }
-            if (anyStillRunning) {
+            // SoraPaper: do NOT call f.cancel(false) on timed-out futures — FutureTask#cancel(false)
+            // immediately transitions isDone() to true even while the worker thread is still running,
+            // which would silently defeat the inFlightTimedOut overlap guard.
+            if (hasStillRunningFutures(futures)) {
                 this.inFlightTimedOut = futures;
             }
         }
