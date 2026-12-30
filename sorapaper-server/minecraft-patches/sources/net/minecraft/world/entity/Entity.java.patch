@@ -132,23 +132,34 @@
          List<Entity> oldPassengers = this.getPassengers();
          List<Entity> newPassengers = new ArrayList<>(oldPassengers.size());
          this.ejectPassengers();
-@@ -5084,6 +_,19 @@
+@@ -5084,6 +_,30 @@
              this.setBoundingBox(this.makeBoundingBox());
          }
          // Paper end - Block invalid positions and bounding box
-+        // Leaves start - Lithium Sleeping Block Entity
++        // Leaves / SoraPaper start - Zero-allocation per-ServerLevel Lithium Sleeping Block Entity tracker
 +        if (!dev.soramc.sorapaper.config.SoraStaticConfig.LITHIUM_SLEEPING_BLOCK_ENTITIES) return;
-+        if (this instanceof ItemEntity) {
-+            long sectionKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(this);
-+            net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionItemEntityMovementTracker tracker = net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionItemEntityMovementTracker.itemEntityMovementTrackerMap.get(new net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionEntityMovementTracker.ChunkSectionIdentifier(sectionKey, level.getMinecraftWorld().uuid));
-+            if (tracker != null) tracker.notifyAllListeners(level.getGameTime());
++        if (this.level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
++            if (this instanceof ItemEntity) {
++                final var table = serverLevel.sorapaper$itemEntityTrackers;
++                if (!table.isEmpty()) {
++                    final long sectionKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(this);
++                    final var tracker = table.get(sectionKey);
++                    if (tracker != null) {
++                        tracker.notifyAllListeners(serverLevel.getGameTime());
++                    }
++                }
++            } else if (this instanceof net.minecraft.world.entity.vehicle.ContainerEntity) {
++                final var table = serverLevel.sorapaper$containerEntityTrackers;
++                if (!table.isEmpty()) {
++                    final long sectionKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(this);
++                    final var tracker = table.get(sectionKey);
++                    if (tracker != null) {
++                        tracker.notifyAllListeners(serverLevel.getGameTime());
++                    }
++                }
++            }
 +        }
-+        else if (this instanceof net.minecraft.world.entity.vehicle.ContainerEntity) {
-+            long sectionKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(this);
-+            net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionInventoryEntityTracker tracker = net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionInventoryEntityTracker.containerEntityMovementTrackerMap.get(new net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionEntityMovementTracker.ChunkSectionIdentifier(sectionKey, level.getMinecraftWorld().uuid));
-+            if (tracker != null) tracker.notifyAllListeners(level.getGameTime());
-+        }
-+        // Leaves end - Lithium Sleeping Block Entity
++        // Leaves / SoraPaper end - Zero-allocation per-ServerLevel Lithium Sleeping Block Entity tracker
      }
  
      public void checkDespawn() {

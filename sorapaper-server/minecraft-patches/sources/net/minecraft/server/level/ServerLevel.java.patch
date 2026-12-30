@@ -21,12 +21,16 @@
  
      // CraftBukkit start
      private final ResourceKey<LevelStem> typeKey;
-@@ -237,6 +_,76 @@
+@@ -237,6 +_,80 @@
      private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
      public final org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(DATA_TYPE_REGISTRY);
      private final alternate.current.wire.WireHandler wireHandler = new alternate.current.wire.WireHandler(this); // Paper - optimize redstone (Alternate Current)
 +    public final org.dreeam.leaf.async.tracker.AsyncTracker leaf$asyncTracker = new org.dreeam.leaf.async.tracker.AsyncTracker(this); // Leaf / SoraPaper - Hardened Async Entity Tracker
 +    public volatile java.util.concurrent.@Nullable Future<ServerLevel> sorapaper$inFlightPwtFuture; // SoraPaper - PWT overlap prevention
++    // SoraPaper start - Zero-allocation per-world Lithium entity movement trackers (auto-GC on world unload)
++    public final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionItemEntityMovementTracker> sorapaper$itemEntityTrackers = new ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<>();
++    public final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<net.caffeinemc.mods.lithium.common.tracking.entity.ChunkSectionInventoryEntityTracker> sorapaper$containerEntityTrackers = new ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<>();
++    // SoraPaper end - Zero-allocation per-world Lithium entity movement trackers
 +
 +    // SoraPaper start - per-world MSPT tracking, Adaptive Scaler feed & Fish PWT API
 +    public final ca.spottedleaf.common.time.TickData sorapaper$tickTimes5s = new ca.spottedleaf.common.time.TickData(java.util.concurrent.TimeUnit.SECONDS.toNanos(5L));

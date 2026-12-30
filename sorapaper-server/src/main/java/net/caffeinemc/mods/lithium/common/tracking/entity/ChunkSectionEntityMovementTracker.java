@@ -4,17 +4,29 @@ import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.List;
+import org.jetbrains.annotations.Nullable;
+
 import java.util.UUID;
 
 public abstract class ChunkSectionEntityMovementTracker {
     protected long lastChangeTime = 0;
     protected final ReferenceOpenHashSet<ChunkSectionEntityMovementListener> listeners = new ReferenceOpenHashSet<>();
-    protected final ChunkSectionIdentifier identifier;
+    protected final long sectionKey;
+    protected final @Nullable ChunkSectionIdentifier identifier;
     protected int userCount = 0;
 
+    protected ChunkSectionEntityMovementTracker(long sectionKey) {
+        this.sectionKey = sectionKey;
+        this.identifier = null;
+    }
+
     public ChunkSectionEntityMovementTracker(long sectionKey, UUID levelId) {
-        identifier = ChunkSectionIdentifier.of(sectionKey, levelId);
+        this.sectionKey = sectionKey;
+        this.identifier = ChunkSectionIdentifier.of(sectionKey, levelId);
+    }
+
+    public long getSectionKey() {
+        return this.sectionKey;
     }
 
     public void register() {
