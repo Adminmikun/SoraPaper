@@ -430,11 +430,11 @@ public final class SoraConfigBootstrap {
           bedrock-uuid-prefix: "00000000-0000-0000-"
 
         threads:
-          # 0 = auto-size from physical cores with anti-oversubscription caps; >0 = explicit count
+          # 0 (or omitted) = auto-size from physical cores with anti-oversubscription caps; >0 = explicit count
           moonrise-io: 1
-          moonrise-worker: 2          # Scale 500p (16c): 4
-          netty-io: 2                 # Standalone or 500p: 4-8
-          async-mob-spawning: 1
+          moonrise-worker: 2          # Preset pins 2 for 7t hosts; set 0 (or omit) to auto-size, or 4 on 16c/500p
+          netty-io: 2                 # Preset pins 2 for 7t proxy; set 0 (or omit) to auto-size, or 4-8 standalone/500p
+          async-mob-spawning: 1       # Read-only informational value: mob-spawn async executor is always a single background worker
           async-pathfinding: 1        # Scale 500p: 2-4
           async-entity-tracker: 2     # Scale 500p: 3-4 (used only when async.entity-tracker.enabled=true)
           parallel-world-ticking: 2   # Enable only with >=2 evenly loaded worlds

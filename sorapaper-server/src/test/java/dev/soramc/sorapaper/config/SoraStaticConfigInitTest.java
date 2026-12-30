@@ -232,4 +232,28 @@ class SoraStaticConfigInitTest {
         assertEquals(8, netty32);
         assertEquals(4, path32);
     }
+
+    @Test
+    void omittedThreadKeysAutoSizeFromPhysicalCores(@TempDir final Path tempDir) throws Exception {
+        Path cfgFile = tempDir.resolve("minimal.yml");
+        Files.writeString(cfgFile, """
+            config-version: 1
+            deployment:
+              mode: standalone
+            """, StandardCharsets.UTF_8);
+
+        assertTrue(SoraConfigBootstrap.loadFromPath(cfgFile, false));
+        final SoraRuntimeConfig.Snapshot rt = SoraRuntimeConfig.get();
+        final int procs = Runtime.getRuntime().availableProcessors();
+        assertEquals(
+            SoraRuntimeConfig.resolveThreadCount(0, SoraRuntimeConfig.PoolRole.MOONRISE_WORKER, procs, SoraRuntimeConfig.DeploymentMode.STANDALONE),
+            rt.moonriseWorkerThreads(),
+            "Omitted threads.moonrise-worker must default to 0 (auto-size)"
+        );
+        assertEquals(
+            SoraRuntimeConfig.resolveThreadCount(0, SoraRuntimeConfig.PoolRole.NETTY_IO, procs, SoraRuntimeConfig.DeploymentMode.STANDALONE),
+            rt.nettyIoThreads(),
+            "Omitted threads.netty-io must default to 0 (auto-size)"
+        );
+    }
 }

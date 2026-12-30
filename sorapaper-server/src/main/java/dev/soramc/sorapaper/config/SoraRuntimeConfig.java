@@ -198,8 +198,8 @@ public final class SoraRuntimeConfig {
         String bedrockPrefix = SoraConfigBootstrap.getString("deployment.bedrock-uuid-prefix", "00000000-0000-0000-");
 
         int moonriseIo = resolveThreadCount(SoraConfigBootstrap.getInt("threads.moonrise-io", 1), PoolRole.MOONRISE_IO, procs, mode);
-        int moonriseWorker = resolveThreadCount(SoraConfigBootstrap.getInt("threads.moonrise-worker", 2), PoolRole.MOONRISE_WORKER, procs, mode);
-        int nettyIo = resolveThreadCount(SoraConfigBootstrap.getInt("threads.netty-io", 2), PoolRole.NETTY_IO, procs, mode);
+        int moonriseWorker = resolveThreadCount(SoraConfigBootstrap.getInt("threads.moonrise-worker", 0), PoolRole.MOONRISE_WORKER, procs, mode);
+        int nettyIo = resolveThreadCount(SoraConfigBootstrap.getInt("threads.netty-io", 0), PoolRole.NETTY_IO, procs, mode);
         int asyncMobSpawnThreads = resolveThreadCount(SoraConfigBootstrap.getInt("threads.async-mob-spawning", 1), PoolRole.ASYNC_MOB_SPAWNING, procs, mode);
         int asyncPathThreads = resolveThreadCount(SoraConfigBootstrap.getInt("threads.async-pathfinding", 1), PoolRole.ASYNC_PATHFINDING, procs, mode);
         int asyncTrackerThreads = resolveThreadCount(SoraConfigBootstrap.getInt("threads.async-entity-tracker", 2), PoolRole.ASYNC_ENTITY_TRACKER, procs, mode);

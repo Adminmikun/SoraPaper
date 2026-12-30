@@ -35,6 +35,7 @@ threads:
   moonrise-io: 2
   moonrise-worker: 4
   netty-io: 6
+  # Read-only informational value: mob-spawn async executor is always a single background worker
   async-mob-spawning: 1
   async-pathfinding: 2
   async-entity-tracker: 4

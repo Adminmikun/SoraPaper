@@ -31,6 +31,7 @@ threads:
   moonrise-worker: 2
   # Higher Netty I/O thread count than proxy mode because server performs TLS/encryption + libdeflate compression
   netty-io: 4
+  # Read-only informational value: mob-spawn async executor is always a single background worker
   async-mob-spawning: 1
   async-pathfinding: 1
   async-entity-tracker: 2

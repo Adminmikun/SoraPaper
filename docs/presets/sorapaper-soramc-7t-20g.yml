@@ -34,11 +34,12 @@ deployment:
   bedrock-uuid-prefix: "00000000-0000-0000-"
 
 threads:
-  # 0 = physical-core auto-sizing with anti-oversubscription cap; >0 = fixed count
+  # 0 (or omitted) = physical-core auto-sizing with anti-oversubscription cap; >0 = fixed count
   # Budget tuned for 7-thread Pterodactyl CFS quota (leaves headroom for Main Tick + G1GC + plugins)
   moonrise-io: 1
   moonrise-worker: 2
   netty-io: 2
+  # Read-only informational value: mob-spawn async executor is always a single background worker
   async-mob-spawning: 1
   async-pathfinding: 1
   async-entity-tracker: 2
