@@ -1,0 +1,11 @@
+--- a/src/main/java/org/bukkit/craftbukkit/map/CraftMapCanvas.java
++++ b/src/main/java/org/bukkit/craftbukkit/map/CraftMapCanvas.java
+@@ -125,7 +_,7 @@
+             graphics.dispose();
+         }
+ 
+-        byte[] bytes = MapPalette.imageToBytes(temp);
++        byte[] bytes = dev.soramc.sorapaper.simd.MapColorMatcher.imageToBytes(temp, CraftMapColorCache.getActiveCache()); // SoraPaper - zero-alloc + opt-in SIMD map conversion
+ 
+         // Since we now control the size of the image, we can safely use System.arraycopy
+         // If x is 0, we can just copy the entire image as width is 128 and height is <=(128-y)

@@ -450,7 +450,7 @@ public final class SoraConfigBootstrap {
           faster-random:
             enabled: true
             use-for-worldgen: false            # Preserve vanilla worldgen seed parity
-          simd-vector-api: false               # Opt-in after verifying AVX2/AVX-512 + --add-modules=jdk.incubator.vector
+          simd-vector-api: false               # Opt-in JDK 25 IntVector SIMD for MapPalette / CraftMapColorCache (requires AVX2/AVX-512 + --add-modules=jdk.incubator.vector)
 
         ai:
           dab:

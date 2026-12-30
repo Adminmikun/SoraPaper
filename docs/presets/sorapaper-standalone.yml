@@ -49,6 +49,7 @@ opt:
   faster-random:
     enabled: true
     use-for-worldgen: false
+  # Opt-in JDK 25 IntVector SIMD for MapPalette / CraftMapColorCache (requires --add-modules=jdk.incubator.vector)
   simd-vector-api: false
 
 ai:

@@ -54,7 +54,7 @@ opt:
   faster-random:
     enabled: true
     use-for-worldgen: false
-  # Benchmark before enabling (Zen 5 9950X AVX-512 is penalty-free; requires --add-modules=jdk.incubator.vector)
+  # Opt-in JDK 25 IntVector SIMD for MapPalette / CraftMapColorCache (Zen 5 AVX-512 penalty-free; requires --add-modules=jdk.incubator.vector)
   simd-vector-api: false
 
 ai:

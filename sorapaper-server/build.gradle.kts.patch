@@ -105,15 +105,16 @@
  }
  
  val scanJarForBadCalls by tasks.registering(io.papermc.paperweight.tasks.ScanJarForBadCalls::class) {
-@@ -234,6 +263,7 @@
+@@ -234,6 +263,8 @@
  
  tasks.test {
      include("**/**TestSuite.class")
 +    include("dev/soramc/sorapaper/**/*Test.class") // SoraPaper - run unit tests directly
++    jvmArgs("--add-modules=jdk.incubator.vector") // SoraPaper - exercise real JDK 25 SIMD unit tests
      workingDir = temporaryDir
      useJUnitPlatform {
          forkEvery = 1
-@@ -246,7 +276,7 @@
+@@ -246,7 +277,7 @@
      jvmArgumentProviders.add(provider)
  }
  
@@ -122,7 +123,7 @@
  idea {
      module {
          generatedSourceDirs.add(generatedDir.toFile())
-@@ -275,7 +305,7 @@
+@@ -275,7 +306,7 @@
          // TODO - JB runtime 25 has issues with spark rn
          // vendor.set(JvmVendorSpec.JETBRAINS)
      })
@@ -131,7 +132,7 @@
  
      if (rootProject.childProjects["test-plugin"] != null) {
          val testPluginJar = rootProject.project(":test-plugin").tasks.jar.flatMap { it.archiveFile }
-@@ -327,7 +357,7 @@
+@@ -327,7 +358,7 @@
  }
  
  fill {

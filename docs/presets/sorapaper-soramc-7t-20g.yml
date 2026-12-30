@@ -61,7 +61,8 @@ opt:
     enabled: true
     # Keep false to preserve vanilla terrain/structure seed parity
     use-for-worldgen: false
-  # Opt-in only after verifying /proc/cpuinfo AVX2/AVX-512 inside Pterodactyl + --add-modules=jdk.incubator.vector
+  # Opt-in JDK 25 IntVector SIMD for MapPalette / CraftMapColorCache (SoraDraw/map art);
+  # enable after verifying /proc/cpuinfo AVX2/AVX-512 inside Pterodactyl + --add-modules=jdk.incubator.vector
   simd-vector-api: false
 
 ai:

@@ -1,0 +1,86 @@
+--- a/src/main/java/org/bukkit/craftbukkit/map/CraftMapColorCache.java
++++ b/src/main/java/org/bukkit/craftbukkit/map/CraftMapColorCache.java
+@@ -23,13 +_,28 @@
+ 
+     private static final String MD5_CACHE_HASH = "E88EDD068D12D39934B40E8B6B124C83"; // 248 colors
+     private static final File CACHE_FILE = PaperCacheDir.get("map-color-cache.dat").toFile();
++    private static volatile @org.jspecify.annotations.Nullable CraftMapColorCache instance; // SoraPaper
++    private static volatile byte @org.jspecify.annotations.Nullable [] activeCache; // SoraPaper - zero-alloc map canvas access
+     private byte[] cache;
+     private final Logger logger;
+-    private boolean cached = false;
++    private volatile boolean cached = false; // SoraPaper - ensure happens-before visibility after async build
+     private final AtomicBoolean running = new AtomicBoolean(false);
+ 
+     public CraftMapColorCache(Logger logger) {
+         this.logger = logger;
++        CraftMapColorCache.instance = this; // SoraPaper
++    }
++
++    public static byte @org.jspecify.annotations.Nullable [] getActiveCache() { // SoraPaper
++        final byte[] ready = CraftMapColorCache.activeCache;
++        if (ready != null) {
++            return ready;
++        }
++        final CraftMapColorCache inst = CraftMapColorCache.instance;
++        if (inst != null && inst.isCached()) {
++            return CraftMapColorCache.activeCache;
++        }
++        return null;
+     }
+ 
+     private static CraftMapColorCache dryRun() {
+@@ -95,6 +_,7 @@
+                 System.arraycopy(fileContent, 0, this.cache, 0, fileContent.length);
+             }
+ 
++            CraftMapColorCache.activeCache = this.cache; // SoraPaper
+             this.cached = true;
+         } else {
+             this.logger.info("Map color cache not found, building it in the background");
+@@ -105,14 +_,9 @@
+     }
+ 
+     private void buildCache() {
+-        for (int r = 0; r < 256; r++) {
+-            for (int g = 0; g < 256; g++) {
+-                for (int b = 0; b < 256; b++) {
+-                    Color color = new Color(r, g, b);
+-                    this.cache[this.toInt(color)] = MapPalette.matchColor(color);
+-                }
+-            }
+-        }
++        // SoraPaper start - Zero-allocation + opt-in JDK 25 IntVector SIMD cache generation
++        dev.soramc.sorapaper.simd.MapColorMatcher.fillColorCache(this.cache);
++        // SoraPaper end
+     }
+ 
+     private CompletableFuture<Void> buildAndSaveCache() {
+@@ -122,12 +_,14 @@
+             if (!CraftMapColorCache.CACHE_FILE.exists()) {
+                 try {
+                     if (!CraftMapColorCache.CACHE_FILE.createNewFile()) {
++                        CraftMapColorCache.activeCache = this.cache; // SoraPaper
+                         this.cached = true;
+                         return;
+                     }
+                 } catch (IOException e) {
+                     this.logger.warning("Error while building map color cache");
+                     e.printStackTrace();
++                    CraftMapColorCache.activeCache = this.cache; // SoraPaper
+                     this.cached = true;
+                     return;
+                 }
+@@ -138,10 +_,12 @@
+             } catch (IOException e) {
+                 this.logger.warning("Error while building map color cache");
+                 e.printStackTrace();
++                CraftMapColorCache.activeCache = this.cache; // SoraPaper
+                 this.cached = true;
+                 return;
+             }
+ 
++            CraftMapColorCache.activeCache = this.cache; // SoraPaper
+             this.cached = true;
+             this.logger.info("Map color cache build successfully");
+         }, Util.backgroundExecutor());
