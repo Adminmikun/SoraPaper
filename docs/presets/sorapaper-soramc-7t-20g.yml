@@ -177,11 +177,15 @@ fps:
 
 adaptive-scaler:
   enabled: true
+  # Staging default: collect p50/p95/p99 + NORMAL/DEGRADED/RECOVERING telemetry via /sorapaper scaler without mutating world settings
+  observe-only: true
   check-interval-ticks: 100
   degrade-mspt: 38.0
   degrade-p95-mspt: 48.0
+  degrade-p99-mspt: 65.0
   recover-mspt: 28.0
   recover-p95-mspt: 36.0
+  recover-p99-mspt: 45.0
   degrade-cooldown-seconds: 10
   recover-cooldown-seconds: 45
   revert-increase-if-overloaded: true
@@ -192,10 +196,10 @@ adaptive-scaler:
     min-multiplier: 0.65
     step-down: 0.10
     step-up: 0.05
-  # Stage 2: shrink simulation-distance when tracking-scale hits floor
+  # Stage 2: explicit opt-in so simulation-distance is never reduced silently (protects farms & PvP)
   # max: -1 auto-detects each world's server.properties/Paper baseline and NEVER raises above it
   simulation-distance:
-    enabled: true
+    enabled: false
     min: 3
     max: -1
     step-down: 1
@@ -205,3 +209,8 @@ adaptive-scaler:
     enabled: false
     min: 6
     max: -1
+
+diagnostics:
+  enabled: true
+  # Restart required; set false to compile out PathTypeCache/ItemLore/MapColorCache hit/miss counters completely
+  cache-counters: true

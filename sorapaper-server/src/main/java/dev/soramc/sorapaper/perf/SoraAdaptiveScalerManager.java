@@ -8,12 +8,20 @@
  */
 package dev.soramc.sorapaper.perf;
 
+import dev.soramc.sorapaper.async.SoraAsyncErrorRateLimiter;
 import dev.soramc.sorapaper.command.SoraPaperCommand;
 import dev.soramc.sorapaper.config.SoraRuntimeConfig;
+import dev.soramc.sorapaper.config.SoraStaticConfig;
 import dev.soramc.sorapaper.config.SoraWorldConfig;
 import dev.soramc.sorapaper.network.BedrockDetector;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import org.bukkit.craftbukkit.map.CraftMapColorCache;
+import org.dreeam.leaf.async.FixedThreadExecutor;
+import org.dreeam.leaf.async.path.AsyncPathProcessor;
+import org.dreeam.leaf.async.tracker.AsyncTracker;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -21,9 +29,12 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Runtime coordinator bridging {@link SoraRuntimeConfig}, {@link SoraAdaptiveScaler},
- * {@link ParticleThrottleBucket.Config}, {@link BedrockDetector}, and {@link SoraPaperCommand}.
+ * {@link SoraDiagnostics}, {@link ParticleThrottleBucket.Config}, {@link BedrockDetector},
+ * and {@link SoraPaperCommand}.
  */
 public final class SoraAdaptiveScalerManager {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger("SoraPaper");
 
     private record BaselineDistances(int simDistance, int viewDistance) {
     }
@@ -63,6 +74,43 @@ public final class SoraAdaptiveScalerManager {
                 return buildWorldBounds(worldCfg, baseline);
             });
         }
+        // Instant zero-restart rollback: restore live Moonrise distances back to captured baselines
+        // when reloading into observe-only mode or disabling the adaptive scaler.
+        if (!snapshot.adaptiveScalerEnabled() || snapshot.adaptiveScalerObserveOnly()) {
+            restoreAllWorldBaselinesSafely();
+        }
+    }
+
+    private static void restoreAllWorldBaselinesSafely() {
+        final MinecraftServer server = MinecraftServer.getServer();
+        if (server == null || worldBaselines.isEmpty()) {
+            return;
+        }
+        for (final ServerLevel level : server.getAllLevels()) {
+            final String worldName = level.getWorld().getName();
+            final BaselineDistances baseline = worldBaselines.get(worldName);
+            if (baseline == null) {
+                continue;
+            }
+            final var loader = level.moonrise$getPlayerChunkLoader();
+            if (loader.getAPITickDistance() != baseline.simDistance()) {
+                LOGGER.info(
+                    "[SoraPaper] AdaptiveScaler restoring world '{}' simulation-distance to baseline: {} -> {}",
+                    worldName, loader.getAPITickDistance(), baseline.simDistance()
+                );
+                loader.setTickDistance(baseline.simDistance());
+            }
+            if (loader.getAPIViewDistance() != baseline.viewDistance()) {
+                LOGGER.info(
+                    "[SoraPaper] AdaptiveScaler restoring world '{}' view-distance to baseline: {} -> {}",
+                    worldName, loader.getAPIViewDistance(), baseline.viewDistance()
+                );
+                final int loadDist = Math.min(SoraAdaptiveScaler.MAX_CHUNK_DISTANCE, baseline.viewDistance() + 1);
+                loader.setLoadDistance(loadDist);
+                loader.setSendDistance(baseline.viewDistance());
+                level.getChunkSource().chunkMap.setServerViewDistance(baseline.viewDistance());
+            }
+        }
     }
 
     /**
@@ -88,11 +136,22 @@ public final class SoraAdaptiveScalerManager {
             for (final Map.Entry<String, SoraAdaptiveScaler.ScalerSnapshot> entry : snapshots.entrySet()) {
                 final SoraAdaptiveScaler.ScalerSnapshot s = entry.getValue();
                 views.put(entry.getKey(), new SoraPaperCommand.AdaptiveScalerView(
+                    s.state(),
+                    s.observeOnly(),
                     s.meanMspt(),
+                    s.p50Mspt(),
                     s.p95Mspt(),
+                    s.p99Mspt(),
                     s.trackingMultiplier(),
                     s.simulationDistance(),
-                    s.viewDistance()
+                    s.baselineSimDistance(),
+                    s.viewDistance(),
+                    s.baselineViewDistance(),
+                    s.degradeCount(),
+                    s.recoverCount(),
+                    s.revertCount(),
+                    s.lastAdjustmentReason(),
+                    s.lastAdjustmentTimeNs()
                 ));
             }
             return views;
@@ -102,6 +161,58 @@ public final class SoraAdaptiveScalerManager {
             level.sorapaper$generateTickReport10s(now, nsPerTick),
             level.sorapaper$generateTickReport1m(now, nsPerTick)
         ));
+        SoraPaperCommand.setDiagnosticsProvider(SoraAdaptiveScalerManager::captureDiagnosticsSnapshot);
+    }
+
+    public static SoraPaperCommand.DiagnosticsView captureDiagnosticsSnapshot(final MinecraftServer server) {
+        final SoraRuntimeConfig.Snapshot rt = SoraRuntimeConfig.get();
+        final SoraDiagnostics.MsptStats globalMspt = SoraDiagnostics.snapshotGlobalMspt();
+
+        final Map<String, SoraDiagnostics.MsptStats> worldMspt = new LinkedHashMap<>();
+        int lithiumItemSections = 0;
+        int lithiumContainerSections = 0;
+        for (final ServerLevel level : server.getAllLevels()) {
+            worldMspt.put(level.dimension().identifier().toString(), level.sorapaper$snapshotRecentTickMspt());
+            lithiumItemSections += level.sorapaper$itemEntityTrackers.size();
+            lithiumContainerSections += level.sorapaper$containerEntityTrackers.size();
+        }
+
+        final FixedThreadExecutor trackerExec = AsyncTracker.TRACKER_EXECUTOR;
+        final SoraDiagnostics.WorkerStats workers = new SoraDiagnostics.WorkerStats(
+            SoraStaticConfig.ASYNC_MOB_SPAWNING,
+            server.mobSpawnExecutor.getPendingTaskCount(),
+            server.mobSpawnExecutor.getSubmittedCount(),
+            server.mobSpawnExecutor.getErrorCount() + SoraAsyncErrorRateLimiter.getMobSpawnErrorCount(),
+            SoraStaticConfig.ASYNC_PATHFINDING,
+            AsyncPathProcessor.getQueueDepth(),
+            AsyncPathProcessor.getQueueCapacity(),
+            AsyncPathProcessor.getActiveThreads(),
+            AsyncPathProcessor.getCompletedTaskCount(),
+            AsyncPathProcessor.getRejectedCallerRunsCount(),
+            SoraStaticConfig.ASYNC_ENTITY_TRACKER,
+            trackerExec == null ? 0 : trackerExec.getQueueDepth(),
+            AsyncTracker.QUEUE,
+            trackerExec == null ? 0L : trackerExec.getInlineFallbackCount(),
+            AsyncTracker.getSkippedOverlapCount(),
+            SoraStaticConfig.PARALLEL_WORLD_TICKING,
+            rt.parallelWorldTickingThreads(),
+            SoraDiagnostics.snapshotTimeouts()
+        );
+
+        final SoraDiagnostics.CacheStats caches = SoraDiagnostics.snapshotCaches(
+            SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS,
+            CraftMapColorCache.isCacheReady(),
+            lithiumItemSections,
+            lithiumContainerSections
+        );
+
+        return new SoraPaperCommand.DiagnosticsView(
+            globalMspt,
+            worldMspt,
+            workers,
+            caches,
+            SoraDiagnostics.snapshotJvm()
+        );
     }
 
     private static BaselineDistances captureBaseline(final ServerLevel level, final String worldName) {
@@ -115,9 +226,7 @@ public final class SoraAdaptiveScalerManager {
 
     /**
      * Feeds a completed per-world tick into {@link SoraAdaptiveScaler} when
-     * {@code use-per-world-mspt: true}. When {@code use-per-world-mspt: false}, this is a no-op
-     * because {@link #recordGlobalTick(MinecraftServer, long)} feeds the global server tick once
-     * per tick.
+     * {@code use-per-world-mspt: true}.
      */
     public static void recordWorldTick(final ServerLevel level, final long tickDurationNanos) {
         final SoraRuntimeConfig.Snapshot global = SoraRuntimeConfig.get();
@@ -142,9 +251,7 @@ public final class SoraAdaptiveScalerManager {
 
     /**
      * Feeds a single global server tick into {@link SoraAdaptiveScaler} when
-     * {@code use-per-world-mspt: false}, computing relative reduction steps from the server's
-     * widest active baseline so each world degrades and recovers cleanly against its own
-     * {@code server.properties}/Paper baseline.
+     * {@code use-per-world-mspt: false}.
      */
     public static void recordGlobalTick(final MinecraftServer server, final long tickDurationNanos) {
         final SoraRuntimeConfig.Snapshot global = SoraRuntimeConfig.get();
@@ -230,7 +337,15 @@ public final class SoraAdaptiveScalerManager {
         final int targetSimDist
     ) {
         final int clamped = Math.max(bounds.minSimDistance(), Math.min(bounds.maxSimDistance(), targetSimDist));
-        level.moonrise$getPlayerChunkLoader().setTickDistance(clamped);
+        final var loader = level.moonrise$getPlayerChunkLoader();
+        final int previous = loader.getAPITickDistance();
+        if (previous != clamped) {
+            LOGGER.info(
+                "[SoraPaper] AdaptiveScaler adjusted world '{}' simulation-distance: {} -> {} (baseline={})",
+                level.getWorld().getName(), previous, clamped, bounds.maxSimDistance()
+            );
+            loader.setTickDistance(clamped);
+        }
     }
 
     private static void applyViewDistance(
@@ -242,10 +357,18 @@ public final class SoraAdaptiveScalerManager {
             return;
         }
         final int clamped = Math.max(bounds.minViewDistance(), Math.min(bounds.maxViewDistance(), targetViewDist));
-        final int loadDist = Math.min(SoraAdaptiveScaler.MAX_CHUNK_DISTANCE, clamped + 1);
-        level.moonrise$getPlayerChunkLoader().setLoadDistance(loadDist);
-        level.moonrise$getPlayerChunkLoader().setSendDistance(clamped);
-        level.getChunkSource().chunkMap.setServerViewDistance(clamped);
+        final var loader = level.moonrise$getPlayerChunkLoader();
+        final int previous = loader.getAPIViewDistance();
+        if (previous != clamped) {
+            LOGGER.info(
+                "[SoraPaper] AdaptiveScaler adjusted world '{}' view-distance: {} -> {} (baseline={})",
+                level.getWorld().getName(), previous, clamped, bounds.maxViewDistance()
+            );
+            final int loadDist = Math.min(SoraAdaptiveScaler.MAX_CHUNK_DISTANCE, clamped + 1);
+            loader.setLoadDistance(loadDist);
+            loader.setSendDistance(clamped);
+            level.getChunkSource().chunkMap.setServerViewDistance(clamped);
+        }
     }
 
     private static SoraAdaptiveScaler.WorldBounds buildWorldBounds(
@@ -271,11 +394,14 @@ public final class SoraAdaptiveScalerManager {
     public static SoraAdaptiveScaler.Config buildScalerConfig(final SoraRuntimeConfig.Snapshot s) {
         return new SoraAdaptiveScaler.Config(
             s.adaptiveScalerEnabled(),
+            s.adaptiveScalerObserveOnly(),
             s.adaptiveScalerCheckIntervalTicks(),
             s.adaptiveScalerDegradeMspt(),
             s.adaptiveScalerDegradeP95Mspt(),
+            s.adaptiveScalerDegradeP99Mspt(),
             s.adaptiveScalerRecoverMspt(),
             s.adaptiveScalerRecoverP95Mspt(),
+            s.adaptiveScalerRecoverP99Mspt(),
             s.adaptiveScalerDegradeCooldownSeconds(),
             s.adaptiveScalerRecoverCooldownSeconds(),
             s.adaptiveScalerRevertIncreaseIfOverloaded(),

@@ -272,11 +272,14 @@ public final class SoraRuntimeConfig {
 
         // Adaptive Scaler (-1 max = auto-detect each world's server.properties/Paper baseline)
         boolean scalerEnabled = SoraConfigBootstrap.getBool("adaptive-scaler.enabled", true);
+        boolean scalerObserveOnly = SoraConfigBootstrap.getBool("adaptive-scaler.observe-only", true);
         int scalerInterval = Math.max(20, SoraConfigBootstrap.getInt("adaptive-scaler.check-interval-ticks", 100));
         double scalerDegradeMspt = SoraConfigBootstrap.getDouble("adaptive-scaler.degrade-mspt", 38.0);
         double scalerDegradeP95 = SoraConfigBootstrap.getDouble("adaptive-scaler.degrade-p95-mspt", 48.0);
+        double scalerDegradeP99 = SoraConfigBootstrap.getDouble("adaptive-scaler.degrade-p99-mspt", 65.0);
         double scalerRecoverMspt = SoraConfigBootstrap.getDouble("adaptive-scaler.recover-mspt", 28.0);
         double scalerRecoverP95 = SoraConfigBootstrap.getDouble("adaptive-scaler.recover-p95-mspt", 36.0);
+        double scalerRecoverP99 = SoraConfigBootstrap.getDouble("adaptive-scaler.recover-p99-mspt", 45.0);
         int scalerDegradeCooldown = Math.max(1, SoraConfigBootstrap.getInt("adaptive-scaler.degrade-cooldown-seconds", 10));
         int scalerRecoverCooldown = Math.max(1, SoraConfigBootstrap.getInt("adaptive-scaler.recover-cooldown-seconds", 45));
         boolean scalerRevertOverloaded = SoraConfigBootstrap.getBool("adaptive-scaler.revert-increase-if-overloaded", true);
@@ -287,7 +290,8 @@ public final class SoraRuntimeConfig {
         double trackScaleStepDown = Math.max(0.01, SoraConfigBootstrap.getDouble("adaptive-scaler.tracking-scale.step-down", 0.10));
         double trackScaleStepUp = Math.max(0.01, SoraConfigBootstrap.getDouble("adaptive-scaler.tracking-scale.step-up", 0.05));
 
-        boolean simDistEnabled = SoraConfigBootstrap.getBool("adaptive-scaler.simulation-distance.enabled", true);
+        // Explicit opt-in so simulation-distance is never reduced silently without admin consent
+        boolean simDistEnabled = SoraConfigBootstrap.getBool("adaptive-scaler.simulation-distance.enabled", false);
         int simDistMin = Math.max(2, Math.min(32, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.min", 3)));
         int simDistMax = parseAdaptiveMaxDistance(SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.max", -1), simDistMin);
         int simDistStepDown = Math.max(1, SoraConfigBootstrap.getInt("adaptive-scaler.simulation-distance.step-down", 1));
@@ -296,6 +300,9 @@ public final class SoraRuntimeConfig {
         boolean viewDistEnabled = SoraConfigBootstrap.getBool("adaptive-scaler.view-distance.enabled", false);
         int viewDistMin = Math.max(2, Math.min(32, SoraConfigBootstrap.getInt("adaptive-scaler.view-distance.min", 6)));
         int viewDistMax = parseAdaptiveMaxDistance(SoraConfigBootstrap.getInt("adaptive-scaler.view-distance.max", -1), viewDistMin);
+
+        // Diagnostics telemetry
+        boolean diagnosticsEnabled = SoraConfigBootstrap.getBool("diagnostics.enabled", true);
 
         return new Snapshot(
             mode, bedrockPrefix,
@@ -310,11 +317,14 @@ public final class SoraRuntimeConfig {
             capItemFrame, capArmorStand, capFallingBlock, capChest, capSign, capBanner, capExemptForeignPdc,
             chunkResendEnabled, chunkResendThreshold,
             particleEnabled, particleFullDist, particleHardDist, particleMaxJava, particleMaxBedrock, particleExempt,
-            scalerEnabled, scalerInterval, scalerDegradeMspt, scalerDegradeP95, scalerRecoverMspt, scalerRecoverP95,
+            scalerEnabled, scalerObserveOnly, scalerInterval,
+            scalerDegradeMspt, scalerDegradeP95, scalerDegradeP99,
+            scalerRecoverMspt, scalerRecoverP95, scalerRecoverP99,
             scalerDegradeCooldown, scalerRecoverCooldown, scalerRevertOverloaded, scalerPerWorldMspt,
             trackScaleEnabled, trackScaleMin, trackScaleStepDown, trackScaleStepUp,
             simDistEnabled, simDistMin, simDistMax, simDistStepDown, simDistStepUp,
-            viewDistEnabled, viewDistMin, viewDistMax
+            viewDistEnabled, viewDistMin, viewDistMax,
+            diagnosticsEnabled
         );
     }
 
@@ -371,11 +381,14 @@ public final class SoraRuntimeConfig {
         int particleMaxPerTickBedrock,
         Set<String> particleExemptIds,
         boolean adaptiveScalerEnabled,
+        boolean adaptiveScalerObserveOnly,
         int adaptiveScalerCheckIntervalTicks,
         double adaptiveScalerDegradeMspt,
         double adaptiveScalerDegradeP95Mspt,
+        double adaptiveScalerDegradeP99Mspt,
         double adaptiveScalerRecoverMspt,
         double adaptiveScalerRecoverP95Mspt,
+        double adaptiveScalerRecoverP99Mspt,
         int adaptiveScalerDegradeCooldownSeconds,
         int adaptiveScalerRecoverCooldownSeconds,
         boolean adaptiveScalerRevertIncreaseIfOverloaded,
@@ -391,7 +404,8 @@ public final class SoraRuntimeConfig {
         int adaptiveSimDistStepUp,
         boolean adaptiveViewDistEnabled,
         int adaptiveViewDistMin,
-        int adaptiveViewDistMax
+        int adaptiveViewDistMax,
+        boolean diagnosticsEnabled
     ) {
         public boolean isProxyMode() {
             return this.deploymentMode == DeploymentMode.PROXY;

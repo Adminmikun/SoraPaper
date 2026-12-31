@@ -538,11 +538,14 @@ public final class SoraConfigBootstrap {
 
         adaptive-scaler:
           enabled: true
+          observe-only: true                   # Collect p50/p95/p99 & NORMAL/DEGRADED/RECOVERING telemetry without mutating world settings; set false to enforce
           check-interval-ticks: 100
           degrade-mspt: 38.0
           degrade-p95-mspt: 48.0
+          degrade-p99-mspt: 65.0               # <= 0 disables p99 spike trigger
           recover-mspt: 28.0
           recover-p95-mspt: 36.0
+          recover-p99-mspt: 45.0               # <= 0 disables p99 recovery gate
           degrade-cooldown-seconds: 10
           recover-cooldown-seconds: 45
           revert-increase-if-overloaded: true
@@ -553,14 +556,18 @@ public final class SoraConfigBootstrap {
             step-down: 0.10
             step-up: 0.05
           simulation-distance:
-            enabled: true
+            enabled: false                     # Explicit opt-in so sim-distance is never reduced silently (protects farms & PvP)
             min: 3
             max: -1                            # -1 = auto-detect each world's server.properties/Paper baseline (never raised above baseline)
             step-down: 1
             step-up: 1
           view-distance:
-            enabled: false
+            enabled: false                     # Explicit opt-in; never reduced silently
             min: 6
             max: -1                            # -1 = auto-detect each world's server.properties/Paper baseline (never raised above baseline)
+
+        diagnostics:
+          enabled: true                        # Enables /sorapaper diagnostics & global 100-tick p50/p95/p99 ring buffer (reloadable)
+          cache-counters: true                 # Track PathTypeCache/ItemLore/MapColorCache hit/miss counters (restart required; zero overhead when false)
         """;
 }

@@ -32,6 +32,7 @@ This repository (`Adminmikun/SoraPaper`, branch `ver/26.2`) is a high-performanc
    - Keep `minecraft:allay` (plus `warden`, `copper_golem`, `creaking`, `breeze`, named/PDC entities) exempt from DAB, and keep `chest`/`sign`/`banner` chunk caps at `-1`.
 4. **Adaptive Scaler Safety:**
    - `adaptive-scaler.simulation-distance.max` and `view-distance.max` default to `-1` (auto-detect each world's real Moonrise baseline) and MUST NEVER raise a world above its configured server baseline.
+   - `adaptive-scaler.observe-only` defaults to `true` and `adaptive-scaler.simulation-distance.enabled` / `view-distance.enabled` default to `false` in `SoraConfigBootstrap` and `docs/presets/sorapaper-soramc-7t-20g.yml` so world distances are never lowered silently without admin review.
 5. **Opt-In Layer 3 Defaults:**
    - `async.entity-tracker.enabled`, `async.parallel-world-ticking.enabled`, `async.pathfinding.enabled`, `network.io-uring.enabled`, `opt.simd-vector-api`, `opt.mutable-blockpos-random-tick`, and `opt.faster-random.use-for-worldgen` MUST remain `false` by default in `SoraConfigBootstrap` and `docs/presets/sorapaper-soramc-7t-20g.yml`.
 6. **Thread Safety & Shutdown:**

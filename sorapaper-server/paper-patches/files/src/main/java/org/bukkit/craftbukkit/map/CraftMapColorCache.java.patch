@@ -1,6 +1,6 @@
 --- a/src/main/java/org/bukkit/craftbukkit/map/CraftMapColorCache.java
 +++ b/src/main/java/org/bukkit/craftbukkit/map/CraftMapColorCache.java
-@@ -23,13 +_,28 @@
+@@ -23,13 +_,32 @@
  
      private static final String MD5_CACHE_HASH = "E88EDD068D12D39934B40E8B6B124C83"; // 248 colors
      private static final File CACHE_FILE = PaperCacheDir.get("map-color-cache.dat").toFile();
@@ -15,6 +15,10 @@
      public CraftMapColorCache(Logger logger) {
          this.logger = logger;
 +        CraftMapColorCache.instance = this; // SoraPaper
++    }
++
++    public static boolean isCacheReady() { // SoraPaper - side-effect-free diagnostics check
++        return CraftMapColorCache.activeCache != null;
 +    }
 +
 +    public static byte @org.jspecify.annotations.Nullable [] getActiveCache() { // SoraPaper

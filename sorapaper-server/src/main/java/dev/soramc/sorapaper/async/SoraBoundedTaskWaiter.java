@@ -298,6 +298,7 @@ public final class SoraBoundedTaskWaiter {
     }
 
     private static void notifyTimeout(final TimeoutContext ctx, final @Nullable Consumer<TimeoutContext> onTimeout) {
+        dev.soramc.sorapaper.perf.SoraDiagnostics.recordBoundedWaitTimeout(ctx.label(), ctx.elapsedMs());
         LOGGER.log(
             Level.SEVERE,
             "Bounded task wait timed out for [{0}] after {1} ms (limit {2} ms): {3}/{4} completed.",

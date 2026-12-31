@@ -53,12 +53,21 @@ public final class ItemLoreFastEquals {
         final List<T> otherStyled
     ) {
         if (self == other) {
+            if (dev.soramc.sorapaper.config.SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS) {
+                SoraDiagnostics.recordItemLoreFastHit();
+            }
             return true;
         }
         if (!Objects.equals(selfLines, otherLines)) {
+            if (dev.soramc.sorapaper.config.SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS) {
+                SoraDiagnostics.recordItemLoreFastHit();
+            }
             return false;
         }
         if (selfStyled == selfLines && otherStyled == otherLines) {
+            if (dev.soramc.sorapaper.config.SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS) {
+                SoraDiagnostics.recordItemLoreFastHit();
+            }
             return true;
         }
         if (selfStyled instanceof DefaultStyledList<?> a
@@ -66,7 +75,13 @@ public final class ItemLoreFastEquals {
                 && a.backing == selfLines
                 && b.backing == otherLines
                 && a.transform == b.transform) {
+            if (dev.soramc.sorapaper.config.SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS) {
+                SoraDiagnostics.recordItemLoreFastHit();
+            }
             return true;
+        }
+        if (dev.soramc.sorapaper.config.SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS) {
+            SoraDiagnostics.recordItemLoreFallback();
         }
         return Objects.equals(selfStyled, otherStyled);
     }

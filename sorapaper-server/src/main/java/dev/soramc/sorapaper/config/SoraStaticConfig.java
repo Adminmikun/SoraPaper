@@ -35,6 +35,9 @@ public final class SoraStaticConfig {
     public static final boolean ASYNC_ENTITY_TRACKER;
     public static final boolean PARALLEL_WORLD_TICKING;
 
+    // Diagnostics telemetry
+    public static final boolean DIAGNOSTICS_CACHE_COUNTERS;
+
     static {
         SoraConfigBootstrap.ensureLoaded();
 
@@ -59,6 +62,8 @@ public final class SoraStaticConfig {
 
         ASYNC_ENTITY_TRACKER = SoraConfigBootstrap.getBool("async.entity-tracker.enabled", false);
         PARALLEL_WORLD_TICKING = SoraConfigBootstrap.getBool("async.parallel-world-ticking.enabled", false);
+
+        DIAGNOSTICS_CACHE_COUNTERS = SoraConfigBootstrap.getBool("diagnostics.cache-counters", true);
     }
 
     private SoraStaticConfig() {

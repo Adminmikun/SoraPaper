@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/pathfinder/PathTypeCache.java
 +++ b/net/minecraft/world/level/pathfinder/PathTypeCache.java
-@@ -6,10 +_,12 @@
+@@ -6,16 +_,29 @@
  import org.jspecify.annotations.Nullable;
  
  public class PathTypeCache {
@@ -17,6 +17,24 @@
  
      public PathType getOrCompute(final BlockGetter level, final BlockPos pos) {
          long key = pos.asLong();
+         int index = index(key);
+         PathType cachedPathType = this.get(index, key);
+-        return cachedPathType != null ? cachedPathType : this.compute(level, pos, index, key);
++        // SoraPaper start - zero-overhead-when-off PathTypeCache hit/miss diagnostics
++        if (cachedPathType != null) {
++            if (dev.soramc.sorapaper.config.SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS) {
++                dev.soramc.sorapaper.perf.SoraDiagnostics.recordPathTypeCacheHit();
++            }
++            return cachedPathType;
++        }
++        if (dev.soramc.sorapaper.config.SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS) {
++            dev.soramc.sorapaper.perf.SoraDiagnostics.recordPathTypeCacheMiss();
++        }
++        return this.compute(level, pos, index, key);
++        // SoraPaper end
+     }
+ 
+     private @Nullable PathType get(final int index, final long key) {
 @@ -23,7 +_,7 @@
      }
  

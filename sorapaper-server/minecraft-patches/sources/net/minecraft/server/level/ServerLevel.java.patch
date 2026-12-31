@@ -21,7 +21,7 @@
  
      // CraftBukkit start
      private final ResourceKey<LevelStem> typeKey;
-@@ -237,6 +_,80 @@
+@@ -237,6 +_,93 @@
      private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
      public final org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(DATA_TYPE_REGISTRY);
      private final alternate.current.wire.WireHandler wireHandler = new alternate.current.wire.WireHandler(this); // Paper - optimize redstone (Alternate Current)
@@ -97,6 +97,19 @@
 +            }
 +            return ((double) sum / this.sorapaper$recentTickCount) * 1.0E-6D;
 +        }
++    }
++
++    public dev.soramc.sorapaper.perf.SoraDiagnostics.MsptStats sorapaper$snapshotRecentTickMspt() {
++        final long[] copy;
++        final int count;
++        synchronized (this.sorapaper$tickStatsLock) {
++            count = this.sorapaper$recentTickCount;
++            if (count == 0) {
++                return dev.soramc.sorapaper.perf.SoraDiagnostics.MsptStats.EMPTY;
++            }
++            copy = java.util.Arrays.copyOf(this.sorapaper$recentTickTimesNanos, count);
++        }
++        return dev.soramc.sorapaper.perf.SoraDiagnostics.computeMsptStats(copy, count);
 +    }
 +    // SoraPaper end - per-world MSPT tracking
  

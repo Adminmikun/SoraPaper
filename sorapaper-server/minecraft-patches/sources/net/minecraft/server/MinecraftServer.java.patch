@@ -99,11 +99,15 @@
          // Paper start - rewrite chunk system
          // note: make sure we call deactivateTicketsOnClosing
          for (final ServerLevel world : this.getAllLevels()) {
-@@ -1166,6 +_,7 @@
+@@ -1166,6 +_,11 @@
          this.taskExecutionTime = 0L;
  
          this.addTickTime(time);
-+        dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.recordGlobalTick(this, Math.max(0L, now - currStart)); // SoraPaper - global MSPT adaptive scaling when use-per-world-mspt=false
++        final long soraTickDurationNs = Math.max(0L, now - currStart);
++        if (dev.soramc.sorapaper.config.SoraRuntimeConfig.get().diagnosticsEnabled()) {
++            dev.soramc.sorapaper.perf.SoraDiagnostics.recordGlobalTickNanos(soraTickDurationNs);
++        }
++        dev.soramc.sorapaper.perf.SoraAdaptiveScalerManager.recordGlobalTick(this, soraTickDurationNs); // SoraPaper - global MSPT adaptive scaling when use-per-world-mspt=false
      }
  
      private void runAllTasksAtTickStart() {

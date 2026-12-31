@@ -26,6 +26,8 @@ public final class AsyncPathProcessor {
     private static final String THREAD_PREFIX = "SoraPaper Async Pathfinding";
     public static final Logger LOGGER = LogManager.getLogger(THREAD_PREFIX);
     private static volatile long lastWarnMillis = 0L;
+    private static volatile int configuredQueueCapacity = 0;
+    private static final java.util.concurrent.atomic.AtomicLong REJECTED_CALLER_RUNS_COUNT = new java.util.concurrent.atomic.AtomicLong();
     public static volatile @Nullable ThreadPoolExecutor PATH_PROCESSING_EXECUTOR = null;
 
     public static synchronized void init() {
@@ -35,6 +37,7 @@ public final class AsyncPathProcessor {
         if (PATH_PROCESSING_EXECUTOR == null) {
             int threads = Math.max(1, SoraRuntimeConfig.get().asyncPathfindingThreads());
             int queueCapacity = Math.max(16, SoraRuntimeConfig.get().asyncPathfindingQueueSize());
+            configuredQueueCapacity = queueCapacity;
             PATH_PROCESSING_EXECUTOR = new ThreadPoolExecutor(
                 threads,
                 threads,
@@ -47,6 +50,29 @@ public final class AsyncPathProcessor {
             LOGGER.info("Initialized Async Pathfinding pool (threads={}, queueSize={}, rejectPolicy=CALLER_RUNS, minAsyncDistance={})",
                 threads, queueCapacity, SoraRuntimeConfig.get().asyncPathfindingMinDistance());
         }
+    }
+
+    public static int getQueueDepth() {
+        final ThreadPoolExecutor executor = PATH_PROCESSING_EXECUTOR;
+        return executor == null ? 0 : executor.getQueue().size();
+    }
+
+    public static int getQueueCapacity() {
+        return configuredQueueCapacity > 0 ? configuredQueueCapacity : SoraRuntimeConfig.get().asyncPathfindingQueueSize();
+    }
+
+    public static int getActiveThreads() {
+        final ThreadPoolExecutor executor = PATH_PROCESSING_EXECUTOR;
+        return executor == null ? 0 : executor.getActiveCount();
+    }
+
+    public static long getCompletedTaskCount() {
+        final ThreadPoolExecutor executor = PATH_PROCESSING_EXECUTOR;
+        return executor == null ? 0L : executor.getCompletedTaskCount();
+    }
+
+    public static long getRejectedCallerRunsCount() {
+        return REJECTED_CALLER_RUNS_COUNT.get();
     }
 
     public static synchronized void shutdown() {
@@ -86,6 +112,7 @@ public final class AsyncPathProcessor {
     private static RejectedExecutionHandler getRejectedPolicy() {
         return (Runnable rejectedTask, ThreadPoolExecutor executor) -> {
             // SoraPaper enforces CALLER_RUNS (FLUSH_ALL drains entire backlog onto main thread causing MSPT spikes)
+            REJECTED_CALLER_RUNS_COUNT.incrementAndGet();
             if (!executor.isShutdown()) {
                 rejectedTask.run();
             }

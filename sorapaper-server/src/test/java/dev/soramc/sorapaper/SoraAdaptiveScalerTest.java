@@ -489,4 +489,165 @@ class SoraAdaptiveScalerTest {
         assertFalse(perWorld.getAllSnapshots().containsKey("temp_arena"));
         assertEquals(1.0, perWorld.getTrackingMultiplier("temp_arena"), 1e-4);
     }
+
+    @Test
+    void stateMachineTransitionsNormalDegradedRecoveringAndRecordsReasons() {
+        final AtomicLong clock = new AtomicLong(1_000L * SEC);
+        final SoraAdaptiveScaler.Config cfg = SoraAdaptiveScaler.Config.defaults();
+        final SoraAdaptiveScaler.WorldBounds bounds = cfg.resolveWorldBounds(4, 7);
+        final SoraAdaptiveScaler scaler = new SoraAdaptiveScaler(cfg, clock::get);
+        final AtomicInteger simDist = new AtomicInteger(4);
+        final AtomicInteger viewDist = new AtomicInteger(7);
+
+        // Initial state before samples
+        assertEquals(SoraAdaptiveScaler.ScalerState.NORMAL, scaler.getSnapshot("world").state());
+
+        // Overload window -> transitions NORMAL -> DEGRADED with explicit reason
+        feedWindow(scaler, "world", 100, 45L * MS, bounds, simDist, viewDist);
+        final SoraAdaptiveScaler.ScalerSnapshot degraded = scaler.getSnapshot("world");
+        assertEquals(SoraAdaptiveScaler.ScalerState.DEGRADED, degraded.state());
+        assertEquals(1L, degraded.degradeCount());
+        assertEquals(45.0, degraded.p50Mspt(), 0.05);
+        assertEquals(45.0, degraded.p99Mspt(), 0.05);
+        assertTrue(degraded.lastAdjustmentReason().contains("degraded tracking"), degraded.lastAdjustmentReason());
+
+        // Healthy window while still inside 45s recover cooldown -> transitions DEGRADED -> RECOVERING
+        clock.addAndGet(20L * SEC);
+        feedWindow(scaler, "world", 100, 15L * MS, bounds, simDist, viewDist);
+        final SoraAdaptiveScaler.ScalerSnapshot recoveringWait = scaler.getSnapshot("world");
+        assertEquals(SoraAdaptiveScaler.ScalerState.RECOVERING, recoveringWait.state());
+        assertEquals(0.90, recoveringWait.trackingMultiplier(), 1e-4);
+
+        // Past 45s recover cooldown -> steps up tracking 0.90 -> 0.95 (still RECOVERING)
+        clock.addAndGet(26L * SEC);
+        feedWindow(scaler, "world", 100, 15L * MS, bounds, simDist, viewDist);
+        final SoraAdaptiveScaler.ScalerSnapshot recoveringStep = scaler.getSnapshot("world");
+        assertEquals(SoraAdaptiveScaler.ScalerState.RECOVERING, recoveringStep.state());
+        assertEquals(0.95, recoveringStep.trackingMultiplier(), 1e-4);
+        assertEquals(1L, recoveringStep.recoverCount());
+        assertTrue(recoveringStep.lastAdjustmentReason().contains("recovered tracking"), recoveringStep.lastAdjustmentReason());
+
+        // Final step up 0.95 -> 1.00 -> returns cleanly to NORMAL
+        clock.addAndGet(46L * SEC);
+        feedWindow(scaler, "world", 100, 15L * MS, bounds, simDist, viewDist);
+        final SoraAdaptiveScaler.ScalerSnapshot normal = scaler.getSnapshot("world");
+        assertEquals(SoraAdaptiveScaler.ScalerState.NORMAL, normal.state());
+        assertEquals(1.0, normal.trackingMultiplier(), 1e-4);
+        assertEquals(2L, normal.recoverCount());
+    }
+
+    @Test
+    void p99SpikesTriggerDegradeAndGateRecoveryIndependentlyOfP95() {
+        final AtomicLong clock = new AtomicLong(1_000L * SEC);
+        final SoraAdaptiveScaler.Config cfg = SoraAdaptiveScaler.Config.defaults().withP99Thresholds(60.0, 40.0);
+        final SoraAdaptiveScaler.WorldBounds bounds = cfg.resolveWorldBounds(4, 7);
+        final SoraAdaptiveScaler scaler = new SoraAdaptiveScaler(cfg, clock::get);
+        final AtomicInteger simDist = new AtomicInteger(4);
+        final AtomicInteger viewDist = new AtomicInteger(7);
+
+        // 98 ticks at 18ms + 2 ticks at 70ms -> mean=19.04 (<38), p95=18 (<48), p99=70 (>60) => overload!
+        for (int i = 0; i < 98; i++) {
+            scaler.recordTick("world", 18L * MS, bounds, simDist::set, viewDist::set);
+        }
+        for (int i = 0; i < 2; i++) {
+            scaler.recordTick("world", 70L * MS, bounds, simDist::set, viewDist::set);
+        }
+        final SoraAdaptiveScaler.ScalerSnapshot s1 = scaler.getSnapshot("world");
+        assertEquals(SoraAdaptiveScaler.ScalerState.DEGRADED, s1.state());
+        assertEquals(18.0, s1.p50Mspt(), 0.05);
+        assertEquals(18.0, s1.p95Mspt(), 0.05);
+        assertEquals(70.0, s1.p99Mspt(), 0.05);
+        assertEquals(0.90, s1.trackingMultiplier(), 1e-4);
+        assertTrue(s1.lastAdjustmentReason().contains("p99="), s1.lastAdjustmentReason());
+
+        // After 50s cooldown: 98 ticks at 12ms + 2 ticks at 45ms -> mean=12.66 (<28), p95=12 (<36), BUT p99=45 (>=40) => recovery gated!
+        clock.addAndGet(50L * SEC);
+        for (int i = 0; i < 98; i++) {
+            scaler.recordTick("world", 12L * MS, bounds, simDist::set, viewDist::set);
+        }
+        for (int i = 0; i < 2; i++) {
+            scaler.recordTick("world", 45L * MS, bounds, simDist::set, viewDist::set);
+        }
+        assertEquals(0.90, scaler.getTrackingMultiplier("world"), 1e-4, "p99 >= recoverP99 must gate recovery");
+
+        // Clean window (all 12ms, p99=12 < 40) -> recovers tracking 0.90 -> 0.95
+        clock.addAndGet(50L * SEC);
+        feedWindow(scaler, "world", 100, 12L * MS, bounds, simDist, viewDist);
+        assertEquals(0.95, scaler.getTrackingMultiplier("world"), 1e-4);
+    }
+
+    @Test
+    void observeOnlyTracksStateAndReasonsWithoutMutatingTrackingOrDistances() {
+        final AtomicLong clock = new AtomicLong(1_000L * SEC);
+        final SoraAdaptiveScaler.Config observeCfg = SoraAdaptiveScaler.Config.defaults().withObserveOnly(true);
+        final SoraAdaptiveScaler.WorldBounds bounds = observeCfg.resolveWorldBounds(6, 8);
+        final SoraAdaptiveScaler scaler = new SoraAdaptiveScaler(observeCfg, clock::get);
+
+        final AtomicInteger simCallbackCount = new AtomicInteger();
+        final AtomicInteger viewCallbackCount = new AtomicInteger();
+
+        // Repeated heavy overload windows in observe-only mode
+        for (int step = 0; step < 6; step++) {
+            clock.addAndGet(15L * SEC);
+            for (int t = 0; t < 100; t++) {
+                final boolean mutated = scaler.recordTick(
+                    "world", 48L * MS, bounds,
+                    v -> simCallbackCount.incrementAndGet(),
+                    v -> viewCallbackCount.incrementAndGet()
+                );
+                assertFalse(mutated, "observe-only mode must never report a live mutation");
+            }
+        }
+
+        final SoraAdaptiveScaler.ScalerSnapshot observed = scaler.getSnapshot("world");
+        assertTrue(observed.observeOnly());
+        assertEquals(SoraAdaptiveScaler.ScalerState.DEGRADED, observed.state());
+        assertEquals(1.0, scaler.getTrackingMultiplier("world"), 1e-4, "observe-only must keep tracking multiplier at 1.0");
+        assertEquals(1.0, observed.trackingMultiplier(), 1e-4);
+        assertEquals(6, observed.simulationDistance());
+        assertEquals(8, observed.viewDistance());
+        assertEquals(0, simCallbackCount.get(), "observe-only must never invoke simulationDistance callback");
+        assertEquals(0, viewCallbackCount.get(), "observe-only must never invoke viewDistance callback");
+        assertTrue(observed.degradeCount() >= 1L);
+        assertTrue(observed.lastAdjustmentReason().startsWith("[observe-only]"), observed.lastAdjustmentReason());
+
+        // Healthy window inside cooldown transitions to RECOVERING; past cooldown transitions back to NORMAL
+        clock.addAndGet(20L * SEC);
+        feedWindow(scaler, "world", 100, 14L * MS, bounds, new AtomicInteger(6), new AtomicInteger(8));
+        assertEquals(SoraAdaptiveScaler.ScalerState.RECOVERING, scaler.getSnapshot("world").state());
+
+        clock.addAndGet(30L * SEC);
+        feedWindow(scaler, "world", 100, 14L * MS, bounds, new AtomicInteger(6), new AtomicInteger(8));
+        assertEquals(SoraAdaptiveScaler.ScalerState.NORMAL, scaler.getSnapshot("world").state());
+        assertEquals(1L, scaler.getSnapshot("world").recoverCount());
+    }
+
+    @Test
+    void reloadingIntoObserveOnlyRestoresBaselineImmediately() {
+        final AtomicLong clock = new AtomicLong(1_000L * SEC);
+        final SoraAdaptiveScaler.Config activeCfg = SoraAdaptiveScaler.Config.defaults();
+        final SoraAdaptiveScaler.WorldBounds bounds = activeCfg.resolveWorldBounds(5, 8);
+        final SoraAdaptiveScaler scaler = new SoraAdaptiveScaler(activeCfg, clock::get);
+        final AtomicInteger simDist = new AtomicInteger(5);
+        final AtomicInteger viewDist = new AtomicInteger(8);
+
+        // Degrade tracking + simDist in active mode
+        for (int step = 0; step < 5; step++) {
+            clock.addAndGet(11L * SEC);
+            feedWindow(scaler, "world", 100, 46L * MS, bounds, simDist, viewDist);
+        }
+        assertEquals(0.65, scaler.getTrackingMultiplier("world"), 1e-4);
+        assertEquals(4, simDist.get());
+        assertEquals(SoraAdaptiveScaler.ScalerState.DEGRADED, scaler.getSnapshot("world").state());
+
+        // Hot-reload into observe-only mode -> restores baseline state immediately
+        final SoraAdaptiveScaler.Config observeCfg = activeCfg.withObserveOnly(true);
+        scaler.updateConfig(observeCfg, w -> observeCfg.resolveWorldBounds(5, 8));
+        final SoraAdaptiveScaler.ScalerSnapshot restored = scaler.getSnapshot("world");
+        assertEquals(SoraAdaptiveScaler.ScalerState.NORMAL, restored.state());
+        assertTrue(restored.observeOnly());
+        assertEquals(1.0, scaler.getTrackingMultiplier("world"), 1e-4);
+        assertEquals(5, restored.simulationDistance());
+        assertEquals(8, restored.viewDistance());
+    }
 }

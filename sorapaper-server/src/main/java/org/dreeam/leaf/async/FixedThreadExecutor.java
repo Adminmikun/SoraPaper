@@ -11,6 +11,7 @@ public final class FixedThreadExecutor {
     private final Thread[] threads;
     public final MpmcQueue<Runnable> channel;
     private volatile boolean shutdown = false;
+    private final java.util.concurrent.atomic.AtomicLong inlineFallbackCount = new java.util.concurrent.atomic.AtomicLong();
 
     public FixedThreadExecutor(int numThreads, int queue, String prefix) {
         if (numThreads <= 0) {
@@ -28,6 +29,14 @@ public final class FixedThreadExecutor {
         }
     }
 
+    public int getQueueDepth() {
+        return channel.length();
+    }
+
+    public long getInlineFallbackCount() {
+        return inlineFallbackCount.get();
+    }
+
     public <T> FutureTask<T> submitOrRun(Callable<T> task) {
         if (shutdown) {
             throw new IllegalStateException();
@@ -35,6 +44,7 @@ public final class FixedThreadExecutor {
 
         final FutureTask<T> t = new FutureTask<>(task);
         if (!channel.send(t)) {
+            inlineFallbackCount.incrementAndGet();
             t.run();
         }
         return t;

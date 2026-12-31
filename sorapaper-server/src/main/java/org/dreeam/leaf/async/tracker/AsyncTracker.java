@@ -46,6 +46,7 @@ public final class AsyncTracker {
     ) : null;
 
     private static final long UNDRAINED_WARN_INTERVAL_NS = java.util.concurrent.TimeUnit.SECONDS.toNanos(10L);
+    private static final java.util.concurrent.atomic.AtomicLong SKIPPED_OVERLAP_COUNT = new java.util.concurrent.atomic.AtomicLong();
 
     private final ServerLevel world;
     private volatile Future<TrackerCtx> @Nullable [] fut;
@@ -54,6 +55,10 @@ public final class AsyncTracker {
     private boolean hasLoggedUndrainedWarn;
     private long lastUndrainedWarnNs;
     private long suppressedUndrainedWarns;
+
+    public static long getSkippedOverlapCount() {
+        return SKIPPED_OVERLAP_COUNT.get();
+    }
 
     public AsyncTracker(ServerLevel world) {
         this.world = world;
@@ -107,6 +112,7 @@ public final class AsyncTracker {
     }
 
     private void warnSkippedLaunchRateLimited(final ServerLevel world, final String reason) {
+        SKIPPED_OVERLAP_COUNT.incrementAndGet();
         final long now = System.nanoTime();
         if (!this.hasLoggedUndrainedWarn) {
             this.hasLoggedUndrainedWarn = true;

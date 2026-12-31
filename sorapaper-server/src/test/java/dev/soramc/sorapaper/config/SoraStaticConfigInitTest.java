@@ -62,8 +62,13 @@ class SoraStaticConfigInitTest {
         assertEquals(-1, rt.trackingRangeDisplay());
         assertEquals(32, rt.trackingRangeDecoration());
         assertEquals(28, rt.trackingRangeItems());
+        assertTrue(rt.adaptiveScalerObserveOnly());
+        assertEquals(65.0, rt.adaptiveScalerDegradeP99Mspt(), 1e-6);
+        assertEquals(45.0, rt.adaptiveScalerRecoverP99Mspt(), 1e-6);
+        assertFalse(rt.adaptiveSimDistEnabled());
         assertEquals(-1, rt.adaptiveSimDistMax());
         assertEquals(-1, rt.adaptiveViewDistMax());
+        assertTrue(rt.diagnosticsEnabled());
 
         // Touch SoraStaticConfig to verify class initialization succeeds cleanly
         assertTrue(SoraStaticConfig.SKIP_DELTA_DISTANCE_CHECK);
@@ -76,6 +81,7 @@ class SoraStaticConfigInitTest {
         assertFalse(SoraStaticConfig.NETWORK_IO_URING);
         assertFalse(SoraStaticConfig.ASYNC_ENTITY_TRACKER);
         assertFalse(SoraStaticConfig.PARALLEL_WORLD_TICKING);
+        assertTrue(SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS);
         assertEquals(32768, SoraStaticConfig.PATH_TYPE_CACHE_SIZE);
 
         // Verify io_uring safety fallback requires both use-native-transport=true AND compression=-1

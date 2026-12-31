@@ -39,6 +39,7 @@ public final class SoraAsyncErrorRateLimiter {
     private boolean hasLogged;
     private long lastLogTimeNs;
     private long suppressedCount;
+    private final java.util.concurrent.atomic.AtomicLong totalErrorCount = new java.util.concurrent.atomic.AtomicLong();
 
     public SoraAsyncErrorRateLimiter(
         final long minIntervalNs,
@@ -55,6 +56,7 @@ public final class SoraAsyncErrorRateLimiter {
      * {@code minIntervalNs} thereafter while reporting how many failures were suppressed in between.
      */
     public void record(final String worldLabel, final Throwable failure) {
+        this.totalErrorCount.incrementAndGet();
         final String messageToLog;
         synchronized (this) {
             final long now = this.nanoTimeSupplier.getAsLong();
@@ -82,6 +84,14 @@ public final class SoraAsyncErrorRateLimiter {
 
     public synchronized long suppressedSinceLastLog() {
         return this.suppressedCount;
+    }
+
+    public long totalErrorCount() {
+        return this.totalErrorCount.get();
+    }
+
+    public static long getMobSpawnErrorCount() {
+        return MOB_SPAWN_LIMITER.totalErrorCount();
     }
 
     /**

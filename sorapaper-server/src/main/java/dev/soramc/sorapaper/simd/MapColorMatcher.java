@@ -163,6 +163,9 @@ public final class MapColorMatcher {
                 final int px = argb[i];
                 out[i] = (px >>> 24) < 128 ? (byte) 0 : rgbCache[px & 0xFFFFFF];
             }
+            if (dev.soramc.sorapaper.config.SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS) {
+                dev.soramc.sorapaper.perf.SoraDiagnostics.recordMapColorCacheHits(len);
+            }
             return;
         }
         final boolean useSimd = SIMDDetection.isEnabled();
@@ -177,6 +180,13 @@ public final class MapColorMatcher {
                 out[i] = useSimd
                     ? SIMDMapPalette.matchRgb(r, g, b, PALETTE_R, PALETTE_G, PALETTE_B)
                     : matchRgbScalar(r, g, b);
+            }
+        }
+        if (dev.soramc.sorapaper.config.SoraStaticConfig.DIAGNOSTICS_CACHE_COUNTERS) {
+            if (useSimd) {
+                dev.soramc.sorapaper.perf.SoraDiagnostics.recordMapColorSimdPixels(len);
+            } else {
+                dev.soramc.sorapaper.perf.SoraDiagnostics.recordMapColorScalarPixels(len);
             }
         }
     }
